@@ -37,7 +37,7 @@ const SYSTEM_TASK_DESCRIPTIONS = {
     prune_sessions: 'Deletes expired and inactive admin sessions once they pass the retention window, keeping the session store small.',
     gdrive_backup: 'Exports the full database and uploads it to the connected Google Drive account as a timestamped zip archive.',
     gdrive_purge: 'Removes Google Drive backup archives older than the configured retention window so the Drive folder does not grow without bound.',
-    archive_snapshot: 'Submits the site base URL ($site) to the Internet Archive Save Page Now API, preserving a public snapshot. Requires IA_ACCESS_KEY and IA_SECRET_KEY in the environment.'
+    archive_snapshot: 'Submits the site base URL ($site) to the Internet Archive Save Page Now API, preserving a public snapshot. Works without keys; add IA_ACCESS_KEY and IA_SECRET_KEY to use the authenticated SPN2 API instead.'
 };
 
 function cronToHuman(cronExpression) {

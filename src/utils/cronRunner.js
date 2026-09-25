@@ -515,16 +515,23 @@ export async function executeCronJob(job) {
                 attemptLogOutput = `Google Drive auto-delete purge completed successfully. Purged ${cleanResult.deletedCount} expired backup file(s) older than ${config.retentionMonths || 1} month(s).`;
             } else if (job.action === 'archive_snapshot') {
                 // Target defaults to the site's own base URL, the same origin
-                // `$site` resolves to. Credentials come from the admin-managed
+                // `$site` resolves to. S3 keys are optional: with them the
+                // capture goes through SPN2, without them through the
+                // anonymous /save/<url> form. Keys come from the admin-managed
                 // secret store first, then the deployment environment.
                 const archiveSecrets = await loadCronSecrets();
                 const archiveEnv = await resolveCronEnv();
                 const snapshot = await saveToWayback(undefined, { env: archiveEnv });
-                attemptLogOutput = `Internet Archive snapshot queued in ${Date.now() - attemptStartTime}ms.\n` +
-                            `Target: ${snapshot.url}\n` +
-                            `Job ID: ${snapshot.jobId || 'not reported'}\n` +
-                            `Credentials: IA_ACCESS_KEY read from ${describeSecretSource('IA_ACCESS_KEY', archiveSecrets, process.env)}\n` +
-                            `Verify at https://web.archive.org/web/*/${snapshot.url.replace(/^https?:\/\//, '')}`;
+                attemptLogOutput = [
+                    `Internet Archive snapshot ${snapshot.mode === 'spn2' ? 'queued' : 'saved'} in ${Date.now() - attemptStartTime}ms.`,
+                    `Target: ${snapshot.url}`,
+                    `Mode: ${snapshot.mode === 'spn2' ? 'SPN2 (authenticated)' : 'anonymous GET /save/<url>'}`,
+                    snapshot.fallbackReason ? `Fell back to anonymous: ${snapshot.fallbackReason}` : null,
+                    snapshot.jobId ? `Job ID: ${snapshot.jobId}` : null,
+                    snapshot.snapshotUrl ? `Snapshot: ${snapshot.snapshotUrl}` : null,
+                    `Credentials: IA_ACCESS_KEY read from ${describeSecretSource('IA_ACCESS_KEY', archiveSecrets, process.env)}`,
+                    `Verify at https://web.archive.org/web/*/${snapshot.url.replace(/^https?:\/\//, '')}`
+                ].filter(Boolean).join('\n');
             } else if (job.action === 'webhook') {
                 const cachedData = {};
                 cachedData.env = await loadCronSecrets();

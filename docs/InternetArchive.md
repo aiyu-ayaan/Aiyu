@@ -5,40 +5,49 @@ How to archive the site on a schedule, and why the old
 
 ## TL;DR
 
-Use the predefined **Internet Archive Snapshot** system task. No URL, header
-or body to hand-type.
+Use the predefined **Internet Archive Snapshot** system task and enable it on
+`/admin/config/crons`. It works with no configuration.
 
-Add `IA_ACCESS_KEY` and `IA_SECRET_KEY` under **Manage Global Environment
-Secrets** on `/admin/config/crons` (or in `.env`), then enable the task.
+- **No keys:** the task calls the anonymous
+  `GET https://web.archive.org/save/<site>` form, the same request the original
+  webhook task made. The Archive answers `302` to the new snapshot
+  (`/web/<timestamp>/<url>`), which the task logs.
+- **With `IA_ACCESS_KEY` / `IA_SECRET_KEY`:** the task uses the authenticated
+  SPN2 API (higher quota, job id). If the Archive rejects the keys (`401`), it
+  falls back to the anonymous form, so a stale key cannot stop the snapshot.
 
 The manual webhook route below is still supported, but every field is a
 chance to mistype a placeholder; prefer the system task.
 
-## Why the old task broke
+## Does anonymous `GET /save/<url>` still work?
 
-Anonymous `GET /save/<url>` is no longer a supported Save Page Now entry
-point. It only appears to work in a browser because a logged-in
-`archive.org` session cookie rides along with the request. A server-side
-fetch has no cookie, so the Internet Archive rejects it.
-
-Observed responses:
+Yes. Re-checked on 2026-09-26 from a server with no cookies and a
+non-browser User-Agent:
 
 ```
-https://me.aiyu.co.in/                        -> 200   (the site is fine)
-GET  https://web.archive.org/save/<our-url>   -> 500   (HTML error shell)
-GET  https://web.archive.org/save/example.com -> 429   (control URL fails too)
-POST https://web.archive.org/save  (no auth)  -> 401
-POST … -H "Authorization: LOW test:test"      -> {"message":"You need to be logged in to use Save Page Now."}
+GET https://web.archive.org/save/me.aiyu.co.in   -> 302 /web/20260925205139/http://me.aiyu.co.in/
 ```
 
-A control URL unrelated to this site fails identically, so nothing about
-`me.aiyu.co.in` is being blocked. The replacement is the authenticated
-**SPN2** API, which needs archive.org S3 keys.
+An earlier version of this document said the anonymous form no longer worked,
+and the system task was changed to require S3 keys, so it failed with
+"credentials are not configured" wherever keys were not set. The failures seen
+then were Archive-side throttling, not a removed endpoint:
+
+```
+GET  https://web.archive.org/save/<our-url>   -> 500   (HTML error shell, transient)
+GET  https://web.archive.org/save/example.com -> 429   (heavily-requested URL, rate limited)
+```
+
+Anonymous captures share a small per-IP quota, and the Archive reuses a
+capture from the last few minutes instead of taking a new one. Keep the task
+daily and retries low. If `429`s recur, add S3 keys.
 
 ## Option A (recommended): the predefined system task
 
 `Internet Archive Snapshot` is seeded automatically as a system task, daily at
 4:00 AM, **disabled**.
+
+Steps 1–2 are optional; skip them to use the anonymous form.
 
 1. Generate S3 keys at <https://archive.org/account/s3.php>.
 2. Add `IA_ACCESS_KEY` and `IA_SECRET_KEY` in **either** place:
@@ -56,7 +65,8 @@ A control URL unrelated to this site fails identically, so nothing about
 
 The task archives the site's own base URL — the same origin `$site` resolves
 to — so there is nothing site-specific to configure. It reports the resolved
-target, the SPN2 job id and a verification link in its log.
+target, the mode used (SPN2 or anonymous), the SPN2 job id or snapshot URL,
+and a verification link in its log.
 
 ### The target URL comes from SITE_URL
 
@@ -73,8 +83,6 @@ fallback is, so set `SITE_URL` in `prod.env`. (Before the fix in this change
 fell back to `http://localhost:3000` — templated webhooks built on `$site`
 were pointing at localhost in production.)
 
-If the keys are missing the task fails with the missing variable's name rather
-than a bare `401`, so the Logs view says exactly what to add.
 
 ## Option B: a manual webhook task
 
@@ -212,7 +220,7 @@ once real keys are configured.
 |---|---|---|
 | `401` `You need to be logged in…` | keys missing, wrong, or `Authorization` malformed | check the `LOW <access>:<secret>` shape and that both env keys exist |
 | `429` | concurrent-capture or rate limit hit | lower retry count, wait, keep the daily schedule |
-| `500` + HTML | still on the old `GET /save/<url>` form | switch to `POST https://web.archive.org/save` |
+| `500` + HTML | transient Archive-side failure on `GET /save/<url>` | retry later; add S3 keys if persistent |
 | `200` but no snapshot | capture queued or failed downstream | poll `https://web.archive.org/save/status/<job_id>` |
 
 ## Reference
