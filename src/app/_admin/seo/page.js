@@ -201,7 +201,7 @@ function CrawlTab({ crawl, crawling, onRun }) {
                                     <span className="min-w-0 flex-1 truncate font-mono text-sm text-[var(--text-bright)]">
                                         {r.url}
                                     </span>
-                                    <Badge tone={r.status === 200 ? "ok" : "error"}>
+                                    <Badge tone={r.status === 200 ? "ok" : r.status === "SKIP" ? severityTone("warning") : "error"}>
                                         {r.status}{typeof r.ms === "number" ? ` · ${r.ms}ms` : ""}
                                     </Badge>
                                 </div>

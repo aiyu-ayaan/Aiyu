@@ -223,7 +223,11 @@ fn evaluate(url: &str, status: u16, location: Option<&str>, html: &str, ms: u128
     out
 }
 
-async fn crawl_one(url: String) -> Value {
+/// Only this site's pages are fetched: the sitemap can list any address (`sitemap.extraUrls`).
+async fn crawl_one(url: String, site: reqwest::Url) -> Value {
+    if !reqwest::Url::parse(&url).is_ok_and(|u| u.origin() == site.origin()) {
+        return json!({ "url": url, "status": "SKIP", "issues": [{ "severity": "warning", "message": "Not on this site, so not fetched" }] });
+    }
     let start = Instant::now();
     let sent = CRAWLER.get(&url).timeout(Duration::from_secs(20)).send().await;
     let ms = start.elapsed().as_millis();
@@ -255,11 +259,13 @@ async fn crawl_sitemap(base: &str, limit: usize) -> anyhow::Result<Value> {
     anyhow::ensure!(response.status().is_success(), "sitemap.xml returned HTTP {}", response.status().as_u16());
     let xml = response.text().await.map_err(failed)?;
     let urls: Vec<String> = LOC.captures_iter(&xml).map(|c| c[1].trim().to_string()).take(limit).collect();
-    let results: Vec<Value> = futures_util::stream::iter(urls).map(crawl_one).buffered(6).collect().await;
+    let site = reqwest::Url::parse(base)?;
+    let results: Vec<Value> = futures_util::stream::iter(urls).map(|url| crawl_one(url, site.clone())).buffered(6).collect().await;
     let views: Vec<&Value> = results.iter().collect();
     let mut counts = summary(&views);
     let total: u64 = results.iter().filter_map(|r| r["ms"].as_u64()).sum();
-    let average = if results.is_empty() { 0 } else { (total as f64 / results.len() as f64).round() as u64 };
+    let fetched = results.iter().filter(|r| r["status"] != "SKIP").count();
+    let average = if fetched == 0 { 0 } else { (total as f64 / fetched as f64).round() as u64 };
     if let Some(fields) = counts.as_object_mut() {
         let clean = fields.shift_remove("ok").unwrap_or_default();
         let errors = fields.shift_remove("errors").unwrap_or_default();
@@ -478,6 +484,32 @@ mod tests {
         assert_eq!(fields(blog_issues(&json!({ "image": "/a.png", "published": true, "noIndex": true }))), ["slug", "seoDescription", "imageAlt", "noIndex"]);
         assert_eq!(fields(content_issues(&json!({ "slug": "s", "description": "d".repeat(161), "image": "i" }))), ["description"]);
         assert_eq!(fields(config_issues(&json!({ "logoText": "a", "description": "d" }))), ["ogImage"]);
+    }
+
+    /// `seo.config.update` can list any address in the sitemap, so the crawl must not fetch it.
+    #[tokio::test]
+    async fn the_crawl_fetches_only_this_site() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", site.local_addr().unwrap());
+        let xml = format!("<loc>{base}/a</loc><loc>http://{}/secret</loc>", other.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = site.accept().await.unwrap();
+                let mut buffer = [0u8; 4096];
+                let _ = socket.read(&mut buffer).await;
+                let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{xml}", xml.len());
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        let reached = tokio::spawn(async move { other.accept().await.is_ok() });
+        let report = tokio::time::timeout(std::time::Duration::from_secs(5), crawl_sitemap(&base, 10)).await;
+        assert!(!reached.is_finished(), "another host was fetched");
+        let report = report.unwrap().unwrap();
+        assert_eq!(report["results"][0]["status"], 200);
+        assert_eq!(report["results"][1]["status"], "SKIP");
+        assert_eq!(report["results"][1]["issues"][0]["severity"], "warning");
     }
 
     #[test]
