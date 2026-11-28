@@ -1847,6 +1847,57 @@ pub const CATALOG: &[CatalogEntry] = &[
     },
 ];
 
+/// Every `/api` route that is not in the catalog, so no agent token reaches it as such:
+/// `(method, path, section, who may call it, summary)`. The API reference lists both; a test keeps them complete.
+#[rustfmt::skip]
+pub const OTHER_ROUTES: &[(&str, &str, &str, &str, &str)] = &[
+    ("POST", "/api/auth/login", "Sign-in", "public", "Sign in with the admin name and password"),
+    ("POST", "/api/auth/logout", "Sign-in", "public", "End the current session"),
+    ("GET", "/api/auth/github", "Sign-in", "public", "Start sign-in with GitHub"),
+    ("GET", "/api/auth/github/callback", "Sign-in", "public", "Finish sign-in with GitHub"),
+    ("GET", "/api/admin/api-reference", "API Reference", "session", "This list of every API route"),
+    ("GET", "/api/admin/blogs/token", "API Reference", "session", "Blog API token status"),
+    ("POST", "/api/admin/blogs/token", "API Reference", "session", "Create or replace the blog API token"),
+    ("DELETE", "/api/admin/blogs/token", "API Reference", "session", "Revoke the blog API token"),
+    ("ANY", "/api/mcp", "MCP", "agent token", "Model Context Protocol server with the search and execute tools"),
+    ("GET", "/api/admin/codemode/tokens", "MCP", "session", "List agent tokens"),
+    ("POST", "/api/admin/codemode/tokens", "MCP", "session", "Create an agent token"),
+    ("DELETE", "/api/admin/codemode/tokens/{id}", "MCP", "session", "Revoke an agent token"),
+    ("GET", "/api/admin/codemode/permissions", "MCP", "session", "Sections and levels a token can be granted"),
+    ("POST", "/api/config", "Config", "session", "Same as PUT /api/config"),
+    ("POST", "/api/contact/message", "Contact", "public", "Send a message from the contact form"),
+    ("POST", "/api/analytics/track", "Analytics", "public", "Record a visit or click"),
+    ("PUT", "/api/admin/ai/config", "AI Core", "session", "Save AI providers and keys"),
+    ("POST", "/api/admin/ai/models", "AI Core", "session", "Discover the models a provider key offers"),
+    ("POST", "/api/admin/ai/validate-provider", "AI Core", "session", "Check a provider key"),
+    ("POST", "/api/admin/crons", "Cron Jobs", "session", "Create a cron job"),
+    ("GET", "/api/admin/crons/env", "Cron Jobs", "session", "Read cron environment secrets"),
+    ("POST", "/api/admin/crons/env", "Cron Jobs", "session", "Save cron environment secrets"),
+    ("POST", "/api/admin/crons/preview", "Cron Jobs", "session", "Preview a webhook template"),
+    ("PUT", "/api/admin/notifications", "Notifications", "session", "Save notification channels"),
+    ("GET", "/api/admin/export", "Database", "session", "Download a backup"),
+    ("POST", "/api/admin/import", "Database", "session", "Restore a backup file"),
+    ("GET", "/api/admin/gdrive/config", "Database", "session", "Google Drive settings"),
+    ("POST", "/api/admin/gdrive/config", "Database", "session", "Save Google Drive settings"),
+    ("GET", "/api/admin/gdrive/cron", "Database", "session", "Drive backup schedules"),
+    ("POST", "/api/admin/gdrive/cron", "Database", "session", "Save a Drive backup schedule"),
+    ("GET", "/api/admin/gdrive/auth", "Database", "session", "Connect Google Drive"),
+    ("GET", "/api/admin/gdrive/callback", "Database", "session", "Finish connecting Google Drive"),
+    ("POST", "/api/admin/gdrive/restore", "Database", "session", "Restore a backup from Drive"),
+    ("POST", "/api/admin/gdrive/delete", "Database", "session", "Delete a backup on Drive"),
+    ("POST", "/api/admin/gdrive/disconnect", "Database", "session", "Disconnect Google Drive"),
+    ("POST", "/api/upload", "Resources", "session", "Upload a file (agents use codemode.upload with write on Resources)"),
+    ("POST", "/api/admin/images/upload", "Resources", "session or blog token", "Upload and optimise an image"),
+    ("GET", "/api/uploads/{filename}", "Resources", "public", "Serve an uploaded file"),
+    ("GET", "/api/resume", "Public site", "public", "The published resume"),
+    ("GET", "/api/favicon", "Public site", "public", "The site icon"),
+    ("GET", "/api/global-search", "Public site", "public", "Search the site"),
+    ("GET", "/api/og-preview", "Public site", "public", "Link preview of an address"),
+    ("GET", "/api/desktop/widgets", "Public site", "public", "Widgets of the virtual desktop"),
+    ("GET", "/api/desktop/source", "Public site", "public", "Source files shown on the virtual desktop"),
+    ("POST", "/api/github/webhook", "GitHub", "GitHub signature", "Repository push webhook"),
+];
+
 /// Validate a Code Mode request path before matching against the catalog.
 ///
 /// Rules:

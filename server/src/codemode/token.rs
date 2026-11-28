@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     AppState, auth,
-    codemode::catalog::{Grants, Scope, also_writes, sections, CATALOG},
+    codemode::catalog::{CATALOG, Grants, OTHER_ROUTES, Scope, also_writes, openapi_document, sections},
     db::{Stamp, new_id},
     write,
 };
@@ -300,6 +300,18 @@ pub async fn permissions(State(state): State<AppState>, headers: HeaderMap) -> R
         })
         .collect();
     (StatusCode::OK, Json(json!({ "success": true, "sections": list }))).into_response()
+}
+
+/// `GET /api/admin/api-reference`: every API route. `spec` holds what agents can be granted, `other` the rest.
+pub async fn api_reference(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(res) = auth::require_session(&state, &headers).await {
+        return res;
+    }
+    let other: Vec<Value> = OTHER_ROUTES
+        .iter()
+        .map(|(method, path, section, access, summary)| json!({ "method": method, "path": path, "section": section, "access": access, "summary": summary }))
+        .collect();
+    (StatusCode::OK, Json(json!({ "success": true, "spec": openapi_document(Scope::Admin), "other": other }))).into_response()
 }
 
 /// `DELETE /api/admin/codemode/tokens/{id}`: revoke an agent token.

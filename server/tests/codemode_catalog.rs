@@ -8,7 +8,7 @@
 
 use aiyu_server::{
     AppState,
-    codemode::catalog::{CATALOG, Grants, Scope, apply_redactions, match_entry, openapi_document, validate_path},
+    codemode::catalog::{CATALOG, Grants, OTHER_ROUTES, Scope, apply_redactions, match_entry, openapi_document, validate_path},
     config::{Config, parse_trusted},
     db::{self, Stamp},
     router,
@@ -653,4 +653,40 @@ fn body_fields_carry_the_types_their_columns_need() {
     assert_eq!(field("/api/legal/apps/{id}/documents", "post", "published"), json!({ "type": "boolean" }));
     assert_eq!(field("/api/gallery", "post", "width"), json!({ "type": "integer" }));
     assert_eq!(field("/api/themes/active", "patch", "variant"), json!({}));
+}
+
+/// The API reference page lists the catalog and `OTHER_ROUTES`: together they must be exactly the router's API.
+#[test]
+fn every_api_route_is_in_the_catalog_or_listed_as_other() {
+    let source = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();
+    let method = Regex::new(r"\b(get|post|put|patch|delete|any)\(").unwrap();
+    let mut routed = BTreeSet::new();
+    for chunk in source.split(".route(").skip(1) {
+        let line = chunk.lines().next().unwrap();
+        let Some(path) = line.strip_prefix('"').and_then(|l| l.split('"').next()).filter(|p| p.starts_with("/api/")) else { continue };
+        for m in method.captures_iter(line) {
+            routed.insert(format!("{} {path}", m[1].to_uppercase()));
+        }
+    }
+    let catalog: BTreeSet<String> = CATALOG.iter().map(|e| format!("{} {}", e.method, e.path)).collect();
+    let other: BTreeSet<String> = OTHER_ROUTES.iter().map(|r| format!("{} {}", r.0, r.1)).collect();
+    assert_eq!(other.len(), OTHER_ROUTES.len(), "a route is listed twice");
+    assert!(catalog.is_disjoint(&other), "{:?}", catalog.intersection(&other).collect::<Vec<_>>());
+    let listed: BTreeSet<String> = catalog.union(&other).cloned().collect();
+    assert_eq!(routed.difference(&listed).collect::<Vec<_>>(), Vec::<&String>::new(), "routes missing from the API reference");
+    assert_eq!(listed.difference(&routed).collect::<Vec<_>>(), Vec::<&String>::new(), "listed routes the router does not have");
+}
+
+#[tokio::test]
+async fn the_api_reference_needs_a_session_and_returns_both_lists() {
+    let app = test_app().await;
+    let (status, body) = send_authed(&app, "GET", "/api/admin/api-reference").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["spec"]["paths"]["/api/gallery"]["post"]["requestBody"].is_object());
+    assert!(body["other"].as_array().unwrap().iter().any(|r| r["path"] == "/api/admin/export" && r["access"] == "session"));
+
+    let anonymous = Request::builder().uri("/api/admin/api-reference").header("host", "localhost").body(Body::empty()).unwrap();
+    let mut anonymous = anonymous;
+    anonymous.extensions_mut().insert(ConnectInfo::<SocketAddr>("127.0.0.1:5555".parse().unwrap()));
+    assert_eq!(app.router.clone().oneshot(anonymous).await.unwrap().status(), StatusCode::UNAUTHORIZED);
 }

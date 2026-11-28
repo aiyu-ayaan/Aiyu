@@ -127,7 +127,7 @@ browser `Origin` only from the site and loopback, and allows 90 requests a minut
 
 Code Mode runs agent-submitted JavaScript (`async () => { ... }`) in a fresh `aiyu-server codemode-sandbox` child process powered by `boa_engine` (with `IdleModuleLoader` and no filesystem, network, env, or timer APIs).
 
-- **Tools**: `search` (`codemode.spec()`), `execute` (`codemode.spec()`, `codemode.request(...)`, and `codemode.upload(...)` with write on Resources or AI Core), plus session-only management at `GET/POST /api/admin/codemode/tokens`, `DELETE /api/admin/codemode/tokens/{id}` and `GET /api/admin/codemode/permissions`.
+- **Tools**: `search` (`codemode.spec()`), `execute` (`codemode.spec()`, `codemode.request(...)`, and `codemode.upload(...)` with write on Resources or AI Core), plus session-only `GET /api/admin/api-reference` (every route) and management at `GET/POST /api/admin/codemode/tokens`, `DELETE /api/admin/codemode/tokens/{id}` and `GET /api/admin/codemode/permissions`.
 - **Sandbox & rate limits**: 64 KB max script size, 30 s wall-clock timeout, 128 MB `RLIMIT_AS` child memory cap, 50 `codemode.request` calls per run, 2 MB router reply cap, 2 concurrent runs (a third is refused), 90 MCP requests/min per IP, and 24,000-character output cap (`--- TRUNCATED ---`).
 
 ## CLI subcommands

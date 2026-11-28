@@ -5,6 +5,7 @@ import { FaCopy, FaKey, FaMagnifyingGlass, FaRotate, FaTrashCan } from 'react-ic
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
 import { Badge, Field, Loading, PageHeader, Panel } from '@/app/components/admin/ui';
 import '@/app/styles/admin-system.css';
+import EndpointReference, { filterGroups, sectionId, useEndpointReference } from './EndpointReference';
 import ApiCodeBlock from '@/app/components/admin/ApiCodeBlock';
 
 const sections = [
@@ -134,14 +135,9 @@ Website database context (JSON, indentation 2)
   })}'`;
     useEffect(() => {
         const handleScroll = () => {
-            const visible = sections
-                .map((section) => {
-                    const node = document.getElementById(section.id);
-                    if (!node) return null;
-                    const top = node.getBoundingClientRect().top;
-                    return { id: section.id, top };
-                })
-                .filter(Boolean)
+            // Read on each scroll: the endpoint sections arrive after the page does.
+            const visible = Array.from(document.querySelectorAll('.scroll-mt-24[id]'))
+                .map((node) => ({ id: node.id, top: node.getBoundingClientRect().top }))
                 .sort((a, b) => Math.abs(a.top - 130) - Math.abs(b.top - 130));
 
             if (visible[0]?.id) {
@@ -226,6 +222,15 @@ Website database context (JSON, indentation 2)
         }
     };
 
+    const endpoints = useEndpointReference();
+    const shownGroups = endpoints.groups && filterGroups(endpoints.groups, filterQuery);
+    // The sidebar: the token, then every section of the endpoint list, then the guides.
+    const nav = [
+        sections[0],
+        ...(shownGroups || []).map((g) => ({ id: sectionId(g.name), label: g.name, count: g.routes.length })),
+        ...sections.slice(1),
+    ];
+
     const matchesFilter = (keywords) => {
         const q = filterQuery.trim().toLowerCase();
         if (!q) return true;
@@ -237,7 +242,7 @@ Website database context (JSON, indentation 2)
             <PageHeader
                 command="man api"
                 title="API reference"
-                description="REST endpoints for blog automation, image uploads, system prompt generation, and AI hub sections."
+                description="Every API route of the site, with guides for blog automation, uploads, the system prompt and the AI hub."
             />
 
             <div className="adm-split">
@@ -320,6 +325,17 @@ Website database context (JSON, indentation 2)
                             </div>
                         </Panel>
                     )}
+
+                    {matchesFilter('all endpoints access session mcp') && (
+                        <p className="adm-help">
+                            Every route of the site. Over REST, changes need your admin session cookie and most content reads
+                            are public. Agents use the <code className="adm-code">MCP</code> rows through{' '}
+                            <a className="adm-link" href="/admin/mcp">MCP</a>, with the level shown; other rows are closed to
+                            them.
+                        </p>
+                    )}
+
+                    <EndpointReference {...endpoints} groups={shownGroups} />
 
                     {matchesFilter('create blog post /api/blogs post tags keywords published') && (
                         <Panel
@@ -595,7 +611,7 @@ Website database context (JSON, indentation 2)
                     <Panel title="On this page" flush>
                         <nav aria-label="API reference sections">
                             <ul className="adm-list">
-                                {sections.map((section) => {
+                                {nav.map((section) => {
                                     const isActive = activeSection === section.id;
                                     return (
                                         <li key={section.id}>
@@ -610,6 +626,7 @@ Website database context (JSON, indentation 2)
                                             >
                                                 <span>{section.label}</span>
                                                 {section.method && <Badge>{section.method}</Badge>}
+                                                {section.count && <Badge>{section.count}</Badge>}
                                             </a>
                                         </li>
                                     );
