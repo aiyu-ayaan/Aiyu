@@ -323,6 +323,7 @@ pub(crate) fn inner_router(state: AppState) -> Router {
         .route("/api/admin/ai/models", get(ai_core::models))
         .route("/api/admin/system-prompt", get(misc::system_prompt))
         .route("/api/admin/codemode/tokens", get(codemode::token::list_tokens))
+        .route("/api/admin/codemode/permissions", get(codemode::token::permissions))
         .route("/api/uploads/{filename}", get(uploads::serve))
         // Reads.
         .route("/api/about", get(api::about))

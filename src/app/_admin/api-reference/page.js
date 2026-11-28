@@ -11,6 +11,7 @@ import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
 import { Badge, EmptyState, Field, Loading, PageHeader, Panel } from '@/app/components/admin/ui';
 import '@/app/styles/admin-system.css';
+import TokenPermissions, { describePermissions } from './TokenPermissions';
 
 SyntaxHighlighter.registerLanguage('javascript', javascript);
 SyntaxHighlighter.registerLanguage('js', javascript);
@@ -115,6 +116,7 @@ function CodeModeTokensPanel() {
     const [name, setName] = useState('');
     const [nameError, setNameError] = useState('');
     const [scope, setScope] = useState('read');
+    const [permissions, setPermissions] = useState({});
     const [creating, setCreating] = useState(false);
     const [revokingId, setRevokingId] = useState(null);
     const [revealedToken, setRevealedToken] = useState(null);
@@ -154,6 +156,11 @@ function CodeModeTokensPanel() {
             return;
         }
         setNameError('');
+        const custom = scope === 'custom';
+        if (custom && Object.keys(permissions).length === 0) {
+            setActionError('Grant at least one permission.');
+            return;
+        }
         setActionError('');
         setCreating(true);
         setCopiedToken(false);
@@ -162,7 +169,7 @@ function CodeModeTokensPanel() {
             const res = await fetch('/api/admin/codemode/tokens', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: trimmedName, scope }),
+                body: JSON.stringify(custom ? { name: trimmedName, permissions } : { name: trimmedName, scope }),
             });
             const data = await res.json().catch(() => null);
             if (!res.ok || !data?.success || !data?.token) {
@@ -177,6 +184,7 @@ function CodeModeTokensPanel() {
             });
             setName('');
             setScope('read');
+            setPermissions({});
 
             if (data.item) {
                 setTokens((prev) => [data.item, ...prev.filter((item) => item.id !== data.item.id)]);
@@ -243,8 +251,11 @@ function CodeModeTokensPanel() {
         return <Badge tone="error">revoked</Badge>;
     };
 
-    const renderScopeBadge = (tokenScope) => (
-        <Badge tone={tokenScope === 'write' ? 'warn' : 'info'}>{tokenScope}</Badge>
+    const renderScopeBadge = (tokenScope, granted) => (
+        <span title={describePermissions(granted) || undefined}>
+            <Badge tone={tokenScope === 'read' ? 'info' : 'warn'}>{tokenScope}</Badge>
+            {granted && <span className="mt-1 block text-xs text-[var(--text-secondary)]">{describePermissions(granted)}</span>}
+        </span>
     );
 
     return (
@@ -318,9 +329,12 @@ function CodeModeTokensPanel() {
                             >
                                 <option value="read">read (recommended)</option>
                                 <option value="write">write</option>
+                                <option value="custom">custom (per section)</option>
                             </select>
                         </Field>
                     </div>
+
+                    {scope === 'custom' && <TokenPermissions value={permissions} onChange={setPermissions} disabled={creating} />}
 
                     <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -434,7 +448,7 @@ function CodeModeTokensPanel() {
                                                         aiyu_agent_…{token.lastFour || '****'}
                                                     </code>
                                                 </td>
-                                                <td>{renderScopeBadge(token.scope)}</td>
+                                                <td>{renderScopeBadge(token.scope, token.permissions)}</td>
                                                 <td className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
                                                     {formatTokenDate(token.createdAt)}
                                                 </td>
@@ -484,7 +498,7 @@ function CodeModeTokensPanel() {
                                                 </code>
                                             </div>
                                             <div className="flex flex-wrap items-center gap-1.5">
-                                                {renderScopeBadge(token.scope)}
+                                                {renderScopeBadge(token.scope, token.permissions)}
                                                 {renderStatusBadge(status)}
                                             </div>
                                         </div>

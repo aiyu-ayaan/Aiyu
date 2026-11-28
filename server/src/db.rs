@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_init.sql"),
     include_str!("../migrations/0002_agent_tokens.sql"),
     include_str!("../migrations/0003_clear_stale_links.sql"),
+    include_str!("../migrations/0004_agent_token_permissions.sql"),
 ];
 
 /// The pool connects lazily, so this never blocks or fails on a missing file (unless `create` is set, nothing is
@@ -113,7 +114,7 @@ pub enum Col {
 pub const TABLES: &[(&str, &[(&str, Col)])] = &[
     ("About", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),
     ("Ads", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),
-    ("AgentToken", &[("id", Text), ("name", Text), ("tokenHash", Text), ("lastFour", Text), ("scope", Text), ("expiresAt", Time), ("createdAt", Time), ("lastUsedAt", Time), ("revokedAt", Time)]),
+    ("AgentToken", &[("id", Text), ("name", Text), ("tokenHash", Text), ("lastFour", Text), ("scope", Text), ("expiresAt", Time), ("createdAt", Time), ("lastUsedAt", Time), ("revokedAt", Time), ("permissions", Json)]),
     ("AiCredit", &[("id", Text), ("name", Text), ("offer", Text), ("url", Text), ("noCard", Bool), ("freeApi", Bool), ("note", Text), ("displayOrder", Int), ("createdAt", Time), ("updatedAt", Time)]),
     ("AiLog", &[("id", Text), ("provider", Text), ("model", Text), ("mode", Text), ("prompt", Text), ("response", Text), ("inputTokens", Int), ("outputTokens", Int), ("totalTokens", Int), ("createdAt", Time), ("updatedAt", Time)]),
     ("AiPage", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),

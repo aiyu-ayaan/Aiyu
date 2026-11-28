@@ -9,10 +9,11 @@ use axum::{
 use chrono::{NaiveDateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 use crate::{
     AppState, auth,
-    codemode::catalog::Scope,
+    codemode::catalog::{Grants, Scope, also_writes, sections, CATALOG},
     db::{Stamp, new_id},
     write,
 };
@@ -26,7 +27,7 @@ const MAX_NAME_LEN: usize = 120;
 pub struct VerifiedToken {
     pub id: String,
     pub name: String,
-    pub scope: Scope,
+    pub grants: Grants,
 }
 
 fn unauthorized() -> Response {
@@ -98,8 +99,8 @@ pub async fn verify_agent_token(state: &AppState, headers: &HeaderMap) -> Result
     let token = parse_bearer(headers).ok_or_else(unauthorized)?;
     let digest = hash_token(token);
 
-    let row: Option<(String, String, String, Stamp, Option<Stamp>)> = sqlx::query_as(
-        r#"SELECT id, name, scope, "expiresAt", "revokedAt" FROM "AgentToken" WHERE "tokenHash" = $1 LIMIT 1"#,
+    let row: Option<(String, String, String, Option<String>, Stamp, Option<Stamp>)> = sqlx::query_as(
+        r#"SELECT id, name, scope, permissions, "expiresAt", "revokedAt" FROM "AgentToken" WHERE "tokenHash" = $1 LIMIT 1"#,
     )
     .bind(&digest)
     .fetch_optional(&state.db)
@@ -109,17 +110,13 @@ pub async fn verify_agent_token(state: &AppState, headers: &HeaderMap) -> Result
         unauthorized()
     })?;
 
-    let (id, name, scope_str, expires_at, revoked_at) = row.ok_or_else(unauthorized)?;
+    let (id, name, scope, permissions, expires_at, revoked_at) = row.ok_or_else(unauthorized)?;
     let now = Utc::now().naive_utc();
     if revoked_at.is_some() || expires_at.0 <= now {
         return Err(unauthorized());
     }
 
-    let scope = match scope_str.as_str() {
-        "read" => Scope::Read,
-        "write" => Scope::Write,
-        _ => return Err(unauthorized()),
-    };
+    let grants = stored_grants(&scope, permissions.as_deref()).ok_or_else(unauthorized)?;
 
     let _ = sqlx::query(r#"UPDATE "AgentToken" SET "lastUsedAt" = $1 WHERE id = $2"#)
         .bind(Stamp(now))
@@ -127,18 +124,56 @@ pub async fn verify_agent_token(state: &AppState, headers: &HeaderMap) -> Result
         .execute(&state.db)
         .await;
 
-    Ok(VerifiedToken { id, name, scope })
+    Ok(VerifiedToken { id, name, grants })
 }
 
-type TokenRow = (String, String, String, String, Stamp, Stamp, Option<Stamp>, Option<Stamp>);
+/// The grants a stored token has; None refuses it.
+fn stored_grants(scope: &str, permissions: Option<&str>) -> Option<Grants> {
+    match (scope, permissions) {
+        ("read", None) => Some(Grants::All(Scope::Read)),
+        ("write", None) => Some(Grants::All(Scope::Write)),
+        ("custom", Some(raw)) => {
+            let map: BTreeMap<String, String> = serde_json::from_str(raw).ok()?;
+            map.into_iter().map(|(section, level)| Some((section, Scope::parse(&level)?))).collect::<Option<_>>().map(Grants::Sections)
+        }
+        _ => None,
+    }
+}
+
+/// The `permissions` of a create request: known sections at levels they have. "none" leaves a section out.
+fn requested_permissions(value: &Value) -> Result<BTreeMap<String, String>, String> {
+    let map = value.as_object().ok_or("`permissions` must be an object of section names and levels")?;
+    let known = sections();
+    let mut out = BTreeMap::new();
+    for (section, level) in map {
+        let (_, levels) = known.iter().find(|(name, _)| name == section).ok_or_else(|| format!("Unknown section \"{section}\""))?;
+        let level = level.as_str().ok_or_else(|| format!("The level of \"{section}\" must be a string"))?;
+        if level == "none" {
+            continue;
+        }
+        if !Scope::parse(level).is_some_and(|l| levels.contains(&l)) {
+            let offered: Vec<&str> = levels.iter().map(|l| l.as_str()).collect();
+            return Err(format!("\"{section}\" offers: none, {}", offered.join(", ")));
+        }
+        out.insert(section.clone(), level.to_string());
+    }
+    if out.is_empty() {
+        return Err("Grant at least one permission".into());
+    }
+    Ok(out)
+}
+
+type TokenRow = (String, String, String, String, Stamp, Stamp, Option<Stamp>, Option<Stamp>, Option<String>);
 
 fn format_row(row: TokenRow) -> Value {
-    let (id, name, last_four, scope, created_at, expires_at, last_used_at, revoked_at) = row;
+    let (id, name, last_four, scope, created_at, expires_at, last_used_at, revoked_at, permissions) = row;
+    let permissions: Value = permissions.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or(Value::Null);
     json!({
         "id": id,
         "name": name,
         "lastFour": last_four,
         "scope": scope,
+        "permissions": permissions,
         "createdAt": iso(created_at.0),
         "expiresAt": iso(expires_at.0),
         "lastUsedAt": opt_iso(last_used_at),
@@ -152,7 +187,7 @@ pub async fn list_tokens(State(state): State<AppState>, headers: HeaderMap) -> R
         return res;
     }
     let rows: Result<Vec<TokenRow>, _> = sqlx::query_as(
-        r#"SELECT id, name, "lastFour", scope, "createdAt", "expiresAt", "lastUsedAt", "revokedAt"
+        r#"SELECT id, name, "lastFour", scope, "createdAt", "expiresAt", "lastUsedAt", "revokedAt", permissions
            FROM "AgentToken" ORDER BY "createdAt" DESC, id DESC"#,
     )
     .fetch_all(&state.db)
@@ -189,9 +224,15 @@ pub async fn create_token(State(state): State<AppState>, req: Request) -> Respon
         return bad_request("Token name must be 120 characters or fewer");
     }
 
-    let scope = match body.get("scope") {
-        None | Some(Value::Null) => "read",
-        Some(Value::String(s)) if s == "read" || s == "write" => s.as_str(),
+    let given = |key: &str| body.get(key).filter(|v| !v.is_null());
+    let (scope, permissions) = match (given("scope"), given("permissions")) {
+        (Some(_), Some(_)) => return bad_request("Send `scope` or `permissions`, not both"),
+        (None, Some(wanted)) => match requested_permissions(wanted) {
+            Ok(map) => ("custom", Some(json!(map).to_string())),
+            Err(message) => return bad_request(&message),
+        },
+        (None, None) => ("read", None),
+        (Some(Value::String(s)), None) if s == "read" || s == "write" => (s.as_str(), None),
         _ => return bad_request("Scope must be 'read' or 'write'"),
     };
 
@@ -201,8 +242,8 @@ pub async fn create_token(State(state): State<AppState>, req: Request) -> Respon
     let expires = (Utc::now() + TimeDelta::days(DEFAULT_EXPIRY_DAYS)).naive_utc();
 
     let inserted = sqlx::query(
-        r#"INSERT INTO "AgentToken" (id, name, "tokenHash", "lastFour", scope, "expiresAt", "createdAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
+        r#"INSERT INTO "AgentToken" (id, name, "tokenHash", "lastFour", scope, "expiresAt", "createdAt", permissions)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"#,
     )
     .bind(&id)
     .bind(name)
@@ -211,6 +252,7 @@ pub async fn create_token(State(state): State<AppState>, req: Request) -> Respon
     .bind(scope)
     .bind(Stamp(expires))
     .bind(Stamp(now))
+    .bind(&permissions)
     .execute(&state.db)
     .await;
 
@@ -225,6 +267,7 @@ pub async fn create_token(State(state): State<AppState>, req: Request) -> Respon
                 Stamp(expires),
                 None,
                 None,
+                permissions,
             ));
             (
                 StatusCode::OK,
@@ -234,6 +277,25 @@ pub async fn create_token(State(state): State<AppState>, req: Request) -> Respon
         }
         Err(err) => internal_error("/api/admin/codemode/tokens", err.into()),
     }
+}
+
+/// `GET /api/admin/codemode/permissions`: what a token can be granted, section by section.
+pub async fn permissions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(res) = auth::require_session(&state, &headers).await {
+        return res;
+    }
+    let list: Vec<Value> = sections()
+        .into_iter()
+        .map(|(name, levels)| {
+            let operations: Vec<Value> = CATALOG
+                .iter()
+                .filter(|e| e.section == name)
+                .map(|e| json!({ "method": e.method, "path": e.path, "level": e.scope.as_str(), "summary": e.summary, "alsoWrites": also_writes(e) }))
+                .collect();
+            json!({ "name": name, "levels": levels.iter().map(|l| l.as_str()).collect::<Vec<_>>(), "operations": operations })
+        })
+        .collect();
+    (StatusCode::OK, Json(json!({ "success": true, "sections": list }))).into_response()
 }
 
 /// `DELETE /api/admin/codemode/tokens/{id}`: revoke an agent token.

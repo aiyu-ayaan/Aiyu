@@ -176,6 +176,43 @@ describe('AdminApiReferencePage - Code Mode Agent Tokens panel', () => {
         expect(within(table).getByText('aiyu_agent_…9z8y')).toBeTruthy();
     });
 
+    it('creates a custom token with only the sections that grant something', async () => {
+        const user = userEvent.setup();
+        global.fetch = vi.fn(async (url, opts) => {
+            const reply = (body) => ({ ok: true, json: async () => body });
+            if (String(url) === '/api/admin/codemode/permissions') {
+                return reply({
+                    success: true,
+                    sections: [
+                        { name: 'Projects', levels: ['read', 'write'], operations: [{ method: 'GET', path: '/api/projects', level: 'read', summary: 'List', alsoWrites: [] }] },
+                        { name: 'Analytics', levels: ['read', 'admin'], operations: [] },
+                    ],
+                });
+            }
+            if (opts?.method === 'POST') {
+                return reply({ success: true, token: 'aiyu_agent_custom', item: null });
+            }
+            return reply({ success: true, tokens: [], data: { hasToken: false } });
+        });
+
+        renderPage();
+        const panel = document.getElementById('codemode-tokens');
+        await user.type(within(panel).getByLabelText(/token name/i), 'Limited');
+        await user.selectOptions(within(panel).getByLabelText(/^scope/i), 'custom');
+
+        await user.click(within(panel).getByRole('button', { name: /create agent token/i }));
+        expect(within(panel).getByText(/grant at least one permission/i)).toBeTruthy();
+
+        await user.selectOptions(await within(panel).findByLabelText('Projects access'), 'write');
+        await user.selectOptions(within(panel).getByLabelText('Analytics access'), 'admin');
+        await user.selectOptions(within(panel).getByLabelText('Analytics access'), 'none');
+        await user.click(within(panel).getByRole('button', { name: /create agent token/i }));
+
+        await waitFor(() => expect(global.fetch.mock.calls.some(([, o]) => o?.method === 'POST')).toBe(true));
+        const [, options] = global.fetch.mock.calls.find(([, o]) => o?.method === 'POST');
+        expect(JSON.parse(options.body)).toEqual({ name: 'Limited', permissions: { Projects: 'write' } });
+    });
+
     it('revokes an active token after confirmation', async () => {
         const user = userEvent.setup();
 

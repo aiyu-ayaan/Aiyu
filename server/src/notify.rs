@@ -128,7 +128,7 @@ pub async fn send(state: &AppState, message: Message<'_>) -> Value {
     json!({ "success": true })
 }
 
-/// `POST /api/admin/notifications/test`: try one channel with the settings in the body, before they are saved.
+/// `POST /api/admin/notifications/test`: try one channel with the settings in the body, or else the saved ones.
 pub async fn test(State(state): State<AppState>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
     if !signed_in(&state, &parts.headers).await {
@@ -140,7 +140,20 @@ pub async fn test(State(state): State<AppState>, req: Request) -> Response {
     let upper = channel.to_uppercase();
     let words = format!("Congratulations! Your {upper} notification channel is successfully linked to your portfolio command center.");
     let m = Message { title, text: &words, priority: "4", tags: "bell,tada,partying_face" };
-    let settings = &body[channel];
+    // The form sends what it has not saved yet; without it, the saved channel is tried.
+    let stored;
+    let settings = if body[channel].is_null() {
+        stored = match pages::try_singleton(&state.db, "NotificationConfig", true).await {
+            Ok(config) => config,
+            Err(err) => {
+                tracing::error!(error = %err, "notification config read failed");
+                return failure(StatusCode::INTERNAL_SERVER_ERROR, "Could not read the saved channels");
+            }
+        };
+        &stored[channel]
+    } else {
+        &body[channel]
+    };
     let has = |keys: &[&str]| keys.iter().all(|k| truthy(&settings[*k]));
     let message = match channel {
         "ntfy" if has(&["topic"]) => ntfy(settings, &m),

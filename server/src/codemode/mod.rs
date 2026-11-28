@@ -21,7 +21,7 @@ use tower::ServiceExt;
 use crate::{
     AppState,
     codemode::{
-        catalog::{Scope, apply_redactions, match_entry, openapi_document, validate_path},
+        catalog::{Scope, apply_redactions, also_writes, find_entry, match_entry, openapi_document, validate_path},
         sandbox::{MAX_REPLY_BYTES, MAX_SCRIPT_BYTES, SandboxError, SandboxMode, SandboxResponse},
         token::{VerifiedToken, verify_agent_token},
     },
@@ -172,7 +172,7 @@ pub async fn search(State(state): State<AppState>, headers: HeaderMap, body: Bod
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let spec = openapi_document(verified.scope);
+    let spec = openapi_document(&verified.grants);
     let result = state
         .codemode
         .run(SandboxMode::Search, &code, spec, |_| async {
@@ -197,7 +197,7 @@ pub async fn execute(State(state): State<AppState>, req: Request) -> Response {
     };
 
     let caller = CallerContext::from_parts(&state, &parts);
-    let spec = openapi_document(verified.scope);
+    let spec = openapi_document(&verified.grants);
 
     let state_req = state.clone();
     let caller_req = caller.clone();
@@ -295,9 +295,16 @@ async fn dispatch_request(
     // 1. Validate path strictly before matching.
     validate_path(path).map_err(|e| format!("invalid path: {e}"))?;
 
-    // 2. Match against catalog & token scope (deny by default; never /api/codemode/*).
-    let entry = match_entry(method_str, path, token.scope)
-        .ok_or_else(|| format!("route not allowed: {} {}", method_str.to_ascii_uppercase(), path))?;
+    // 2. Match against the catalog and the token's grants (deny by default; never /api/codemode/*).
+    let refused = || format!("route not allowed: {} {}", method_str.to_ascii_uppercase(), path);
+    let entry = find_entry(method_str, path).ok_or_else(refused)?;
+    if !token.grants.permits(entry) {
+        let mut needs = format!("{} on {}", entry.scope.as_str(), entry.section);
+        for section in also_writes(entry) {
+            needs.push_str(&format!(", write on {section}"));
+        }
+        return Err(format!("{} (the token needs {needs})", refused()));
+    }
 
     // 3. Enforce allowed body fields (read routes and body-less writes accept no body).
     let req_body = match obj.get("body") {
@@ -361,7 +368,7 @@ async fn dispatch_request(
         .await
         .map_err(|e| format!("internal dispatch error: {e}"))?;
 
-    if entry.scope == Scope::Write {
+    if entry.scope != Scope::Read {
         record_write_audit(state, caller, &token.name, entry.method, path).await;
     }
 
@@ -402,9 +409,6 @@ async fn dispatch_upload(
     token: &VerifiedToken,
     rpc_upload: Value,
 ) -> Result<Value, String> {
-    if !token.scope.allows(Scope::Write) {
-        return Err("codemode.upload requires a write-scoped token".into());
-    }
     let Some(obj) = rpc_upload.as_object() else {
         return Err("codemode.upload expects an object { name, type, base64 }".into());
     };
@@ -451,6 +455,11 @@ async fn dispatch_upload(
     let to = obj.get("to").and_then(Value::as_str).unwrap_or(UPLOAD);
     if to != UPLOAD && to != CAPTION {
         return Err(format!("codemode.upload `to` must be {UPLOAD} or {CAPTION}"));
+    }
+    let allowed = if to == UPLOAD { token.grants.allows("Resources", Scope::Write) } else { match_entry("POST", to, &token.grants).is_some() };
+    if !allowed {
+        let section = if to == UPLOAD { "Resources" } else { "AI Core" };
+        return Err(format!("codemode.upload to {to} needs write on {section}"));
     }
     // The second text part of the form: the stored name, or what the caption should say.
     let (field, text) = if to == UPLOAD { ("name", name) } else { ("prompt", obj.get("prompt").and_then(Value::as_str).unwrap_or("")) };

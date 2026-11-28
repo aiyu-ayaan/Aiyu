@@ -8,7 +8,7 @@
 
 use aiyu_server::{
     AppState,
-    codemode::catalog::{CATALOG, Scope, apply_redactions, match_entry, openapi_document, validate_path},
+    codemode::catalog::{CATALOG, Grants, Scope, apply_redactions, match_entry, openapi_document, validate_path},
     config::{Config, parse_trusted},
     db::{self, Stamp},
     router,
@@ -329,6 +329,9 @@ fn no_never_route_or_codemode_route_appears_in_catalog() {
         ("POST", "/api/codemode/search"),
         ("POST", "/api/codemode/execute"),
         ("GET", "/api/codemode/tokens"),
+        ("GET", "/api/admin/codemode/tokens"),
+        ("POST", "/api/admin/codemode/tokens"),
+        ("GET", "/api/admin/codemode/permissions"),
         // Auth
         ("POST", "/api/auth/login"),
         ("POST", "/api/auth/logout"),
@@ -338,23 +341,15 @@ fn no_never_route_or_codemode_route_appears_in_catalog() {
         ("GET", "/api/admin/blogs/token"),
         ("POST", "/api/admin/blogs/token"),
         ("DELETE", "/api/admin/blogs/token"),
-        // Analytics reset
-        ("DELETE", "/api/admin/analytics"),
         // GitHub webhook
         ("POST", "/api/github/webhook"),
         // Cron mutations, env, preview
         ("POST", "/api/admin/crons"),
-        ("PUT", "/api/admin/crons/123"),
-        ("DELETE", "/api/admin/crons/123"),
-        ("POST", "/api/admin/crons/123/run"),
         ("GET", "/api/admin/crons/env"),
         ("POST", "/api/admin/crons/env"),
         ("POST", "/api/admin/crons/preview"),
         // Notifications writes
         ("PUT", "/api/admin/notifications"),
-        ("POST", "/api/admin/notifications/test"),
-        // Security revoke
-        ("POST", "/api/admin/security/sessions/123/revoke"),
         // Database dangerous routes
         ("GET", "/api/admin/export"),
         ("POST", "/api/admin/import"),
@@ -367,10 +362,6 @@ fn no_never_route_or_codemode_route_appears_in_catalog() {
         ("POST", "/api/admin/gdrive/restore"),
         ("POST", "/api/admin/gdrive/delete"),
         ("POST", "/api/admin/gdrive/disconnect"),
-        // Resources dangerous routes
-        ("DELETE", "/api/admin/storage/unreferenced"),
-        ("POST", "/api/admin/storage/migrate"),
-        ("POST", "/api/admin/migrate-gallery"),
         // AI Core keys & provider validation
         ("PUT", "/api/admin/ai/config"),
         ("POST", "/api/admin/ai/models"),
@@ -402,7 +393,7 @@ fn no_never_route_or_codemode_route_appears_in_catalog() {
 
     for &(method, path) in forbidden {
         assert!(
-            match_entry(method, path, Scope::Write).is_none(),
+            match_entry(method, path, Scope::Admin).is_none(),
             "forbidden route matched catalog: {method} {path}"
         );
     }
@@ -431,7 +422,7 @@ fn no_never_route_or_codemode_route_appears_in_catalog() {
         "webhookUrl",
         "webhookEnv",
     ];
-    for entry in CATALOG.iter().filter(|e| e.scope == Scope::Write) {
+    for entry in CATALOG.iter().filter(|e| e.scope != Scope::Read) {
         for &field in entry.allowed_body_fields {
             assert!(
                 !forbidden_fields.contains(&field),
@@ -583,7 +574,9 @@ fn openapi_document_matches_catalog_and_filters_by_scope() {
     let read_ops: usize = paths.values().map(|v| v.as_object().unwrap().len()).sum();
     let write_ops: usize = write_paths.values().map(|v| v.as_object().unwrap().len()).sum();
     assert!(write_ops > read_ops, "write scope must expose more operations than read scope");
-    assert_eq!(write_ops, CATALOG.len());
+    assert_eq!(write_ops, CATALOG.iter().filter(|e| e.scope != Scope::Admin).count());
+    let admin_ops: usize = openapi_document(Scope::Admin)["paths"].as_object().unwrap().values().map(|v| v.as_object().unwrap().len()).sum();
+    assert_eq!(admin_ops, CATALOG.len());
 }
 
 /// The write allow lists must cover what the admin forms save, or scripts silently cannot edit it.
@@ -598,4 +591,34 @@ fn home_and_header_rows_allow_every_field_the_admin_forms_save() {
             assert!(entry.allowed_body_fields.contains(field), "{path} refuses {field}");
         }
     }
+}
+
+#[test]
+fn read_and_write_tokens_never_reach_admin_routes() {
+    let admin: Vec<_> = CATALOG.iter().filter(|e| e.scope == Scope::Admin).collect();
+    assert_eq!(admin.len(), 9);
+    for entry in admin {
+        let path = entry.path.replace("{id}", "x");
+        assert!(match_entry(entry.method, &path, Scope::Write).is_none(), "{} {path}", entry.method);
+        let only = Grants::Sections([(entry.section.to_string(), Scope::Admin)].into());
+        assert!(match_entry(entry.method, &path, &only).is_some(), "{} {path}", entry.method);
+    }
+}
+
+#[test]
+fn a_section_grant_reaches_that_section_only() {
+    let grants = Grants::Sections([("Projects".to_string(), Scope::Write), ("Blogs".to_string(), Scope::Read), ("GitHub".to_string(), Scope::Write)].into());
+    assert!(match_entry("PUT", "/api/projects/1", &grants).is_some());
+    assert!(match_entry("GET", "/api/blogs", &grants).is_some());
+    assert!(match_entry("POST", "/api/blogs", &grants).is_none());
+    assert!(match_entry("GET", "/api/gallery", &grants).is_none());
+    assert!(match_entry("PUT", "/api/config", &grants).is_none());
+    // A sync writes projects, so it needs both sections.
+    assert!(match_entry("POST", "/api/github/sync", &grants).is_some());
+    let github_only = Grants::Sections([("GitHub".to_string(), Scope::Write)].into());
+    assert!(match_entry("POST", "/api/github/sync", &github_only).is_none());
+
+    let spec = openapi_document(&grants);
+    assert!(spec["paths"]["/api/gallery"].is_null() && spec["paths"]["/api/blogs"]["post"].is_null());
+    assert!(spec.get("x-codemode-upload").is_none());
 }

@@ -9,6 +9,7 @@ use aiyu_server::{
     config::{Config, parse_trusted},
     db::{self, Stamp},
     router,
+    session::Claims,
 };
 use axum::{
     Router,
@@ -321,4 +322,98 @@ async fn upload_can_target_the_caption_generator_and_nothing_else() {
     let caption = body["result"]["caption"].to_string();
     assert!(!caption.contains("Invalid form data") && body["result"]["caption"]["status"] != json!(200), "{caption}");
     assert!(body["result"]["other"].as_str().unwrap().contains("must be /api/upload"), "{body}");
+}
+
+#[tokio::test]
+async fn a_custom_token_is_created_by_the_admin_and_limited_to_its_grants() {
+    let app = test_app().await;
+    let now = Utc::now().naive_utc();
+    sqlx::query(
+        r#"INSERT INTO "Session" (id, jti, label, "ipAddress", "userAgent", "lastSeenAt", "expiresAt", "createdAt")
+           VALUES ('s', 'jti', 'test', '127.0.0.1', 'test', $1, $2, $1)"#,
+    )
+    .bind(Stamp(now))
+    .bind(Stamp(now + TimeDelta::hours(1)))
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let session = app
+        .state
+        .sessions
+        .sign(&Claims { user: json!({ "username": "admin" }), jti: Some("jti".into()), expires: None, iat: None, exp: (Utc::now() + TimeDelta::hours(1)).timestamp() as u64 })
+        .unwrap();
+    let cookie = format!("session={session}");
+    let admin = |method: &'static str, uri: &'static str, cookie: Option<String>, body: Value| {
+        let router = app.router.clone();
+        async move {
+            let mut req = Request::builder().method(method).uri(uri).header("host", "localhost").header(header::CONTENT_TYPE, "application/json");
+            if let Some(c) = cookie {
+                req = req.header(header::COOKIE, c);
+            }
+            let mut req = req.body(Body::from(body.to_string())).unwrap();
+            req.extensions_mut().insert(ConnectInfo::<SocketAddr>("127.0.0.1:5555".parse().unwrap()));
+            let res = router.oneshot(req).await.unwrap();
+            let status = res.status();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            (status, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+        }
+    };
+
+    let (status, _) = admin("GET", "/api/admin/codemode/permissions", None, json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, list) = admin("GET", "/api/admin/codemode/permissions", Some(cookie.clone()), json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(list["sections"].as_array().unwrap().iter().any(|s| s["name"] == "Analytics" && s["levels"] == json!(["read", "admin"])), "{list}");
+
+    for bad in [
+        json!({ "name": "x", "permissions": {} }),
+        json!({ "name": "x", "permissions": { "Nope": "read" } }),
+        json!({ "name": "x", "permissions": { "Dashboard": "write" } }),
+        json!({ "name": "x", "permissions": { "Projects": "root" } }),
+        json!({ "name": "x", "permissions": { "Projects": "none" } }),
+        json!({ "name": "x", "scope": "write", "permissions": { "Projects": "read" } }),
+        json!({ "name": "x", "scope": "admin" }),
+        json!({ "name": "x", "scope": "custom" }),
+    ] {
+        let (status, body) = admin("POST", "/api/admin/codemode/tokens", Some(cookie.clone()), bad.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad} {body}");
+    }
+
+    let wanted = json!({ "name": "limited", "permissions": { "Analytics": "admin", "Projects": "read", "Blogs": "none" } });
+    let (status, made) = admin("POST", "/api/admin/codemode/tokens", Some(cookie.clone()), wanted).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(made["item"]["scope"], "custom");
+    assert_eq!(made["item"]["permissions"], json!({ "Analytics": "admin", "Projects": "read" }));
+    let auth = format!("Bearer {}", made["token"].as_str().unwrap());
+
+    let code = r#"async () => {
+        const tryIt = async (call) => { try { return (await call()).status; } catch (e) { return String(e); } };
+        const png = { name: "a.png", type: "image/png", base64: "aGk=" };
+        return {
+            read: await tryIt(() => codemode.request({ method: "GET", path: "/api/projects" })),
+            reset: await tryIt(() => codemode.request({ method: "DELETE", path: "/api/admin/analytics" })),
+            write: await tryIt(() => codemode.request({ method: "DELETE", path: "/api/projects/x" })),
+            blogs: await tryIt(() => codemode.request({ method: "GET", path: "/api/blogs" })),
+            upload: await tryIt(() => codemode.upload(png)),
+        };
+    }"#;
+    let (status, body) = exec(&app, &auth, "127.0.9.8", code).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let result = &body["result"];
+    assert_eq!(result["read"], json!(200), "{body}");
+    assert_eq!(result["reset"], json!(200), "{body}");
+    assert!(result["write"].as_str().unwrap().contains("needs write on Projects"), "{body}");
+    assert!(result["blogs"].as_str().unwrap().contains("needs read on Blogs"), "{body}");
+    assert!(result["upload"].as_str().unwrap().contains("needs write on Resources"), "{body}");
+
+    let audited: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "AuditLog" WHERE action = 'CODEMODE_WRITE' AND details LIKE '%DELETE /api/admin/analytics%'"#)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(audited, 1);
+
+    // A row that claims custom grants without any is refused outright.
+    sqlx::query(r#"UPDATE "AgentToken" SET permissions = NULL WHERE name = 'limited'"#).execute(&app.state.db).await.unwrap();
+    let (status, _) = exec(&app, &auth, "127.0.9.7", code).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

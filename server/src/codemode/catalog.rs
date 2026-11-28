@@ -1,28 +1,91 @@
 //! Code Mode API catalog: allow list of admin routes, path validation, response redactions, and OpenAPI generation.
 
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scope {
     Read,
     Write,
+    /// Destructive or operational routes. Only a token that grants it for the section has it.
+    Admin,
 }
 
 impl Scope {
-    pub const fn allows(self, required: Scope) -> bool {
-        match (self, required) {
-            (Scope::Write, _) => true,
-            (Scope::Read, Scope::Read) => true,
-            (Scope::Read, Scope::Write) => false,
-        }
+    /// Each level includes the ones below it.
+    pub fn allows(self, required: Scope) -> bool {
+        self >= required
     }
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Scope::Read => "read",
             Scope::Write => "write",
+            Scope::Admin => "admin",
         }
     }
+
+    pub fn parse(level: &str) -> Option<Scope> {
+        [Scope::Read, Scope::Write, Scope::Admin].into_iter().find(|s| s.as_str() == level)
+    }
+}
+
+/// What a token may do: the same level in every section (read or write tokens), or a level per section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Grants {
+    All(Scope),
+    Sections(BTreeMap<String, Scope>),
+}
+
+impl Grants {
+    pub fn allows(&self, section: &str, required: Scope) -> bool {
+        match self {
+            Grants::All(level) => level.allows(required),
+            Grants::Sections(map) => map.get(section).is_some_and(|level| level.allows(required)),
+        }
+    }
+
+    /// The row's own section, and write access to every other section it changes.
+    pub fn permits(&self, entry: &CatalogEntry) -> bool {
+        self.allows(entry.section, entry.scope) && also_writes(entry).iter().all(|s| self.allows(s, Scope::Write))
+    }
+}
+
+impl From<Scope> for Grants {
+    fn from(level: Scope) -> Self {
+        Grants::All(level)
+    }
+}
+
+impl From<&Grants> for Grants {
+    fn from(grants: &Grants) -> Self {
+        grants.clone()
+    }
+}
+
+/// Sections a route changes besides its own.
+pub fn also_writes(entry: &CatalogEntry) -> &'static [&'static str] {
+    match entry.path {
+        "/api/github/sync" if entry.method == "POST" => &["Projects"],
+        "/api/admin/seo/fix" => &["Blogs", "Projects", "Apps", "Config"],
+        _ => &[],
+    }
+}
+
+/// Every section with the levels its routes use, in catalog order.
+pub fn sections() -> Vec<(&'static str, Vec<Scope>)> {
+    let mut out: Vec<(&'static str, Vec<Scope>)> = Vec::new();
+    for entry in CATALOG {
+        let at = out.iter().position(|(name, _)| *name == entry.section).unwrap_or_else(|| {
+            out.push((entry.section, Vec::new()));
+            out.len() - 1
+        });
+        if !out[at].1.contains(&entry.scope) {
+            out[at].1.push(entry.scope);
+            out[at].1.sort();
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,7 +201,9 @@ const AI_CREDIT_FIELDS: &[&str] = &["name", "offer", "url", "noCard", "freeApi",
 const AI_PROMPT_FIELDS: &[&str] = &["title", "role", "prompt", "displayOrder"];
 
 /// Secret fields stripped from `GET /api/admin/crons` (which decrypts `webhookEnv`).
-const CRONS_REDACTIONS: &[&str] = &["data[].webhookEnv"];
+const CRONS_REDACTIONS: &[&str] = &["data[].webhookEnv", "data[].webhookUrl", "data[].webhookHeaders", "data[].webhookBody"];
+const CRON_REDACTIONS: &[&str] = &["data.webhookEnv", "data.webhookUrl", "data.webhookHeaders", "data.webhookBody"];
+const CRON_LOG_REDACTIONS: &[&str] = &["data[].url"];
 
 /// Webhook URLs and tokens stripped from `GET /api/admin/notifications`.
 const NOTIFICATIONS_REDACTIONS: &[&str] = &[
@@ -151,10 +216,11 @@ const NOTIFICATIONS_REDACTIONS: &[&str] = &[
 /// Session JWT IDs stripped from `GET /api/admin/security/sessions`.
 const SESSIONS_REDACTIONS: &[&str] = &["sessions[].jti"];
 
-/// Phase 1 read-only allow list. Deny by default: any route not listed here is refused.
-/// Never routes (auth/*, tokens, export/import, gdrive config/OAuth/restore/delete/disconnect,
-/// cron mutations/env/preview, notification writes, session revoke, analytics reset, storage
-/// destructive ops, AI provider keys/validation, and `/api/codemode/*`) are intentionally absent.
+/// The allow list. Deny by default: any route not listed here is refused. `Scope::Admin` rows are reached only by a
+/// token that grants that level for the section. Never listed, at any level: auth, agent and blog tokens, export and
+/// import, Google Drive settings, restore and delete, creating cron jobs or editing where they send (templates can
+/// read secrets), cron env and preview, saving notification channels, AI provider keys, and `/api/codemode/*`.
+#[rustfmt::skip]
 pub const CATALOG: &[CatalogEntry] = &[
     // Dashboard
     CatalogEntry {
@@ -707,7 +773,7 @@ pub const CATALOG: &[CatalogEntry] = &[
             Param { name: "search", location: ParamLocation::Query, required: false, description: "Search cron name, URL, or log output" },
         ],
         allowed_body_fields: &[],
-        redactions: &[],
+        redactions: CRON_LOG_REDACTIONS,
     },
     CatalogEntry {
         method: "GET",
@@ -1652,6 +1718,109 @@ pub const CATALOG: &[CatalogEntry] = &[
         allowed_body_fields: &[],
         redactions: &[],
     },
+    // ── Admin routes (Scope::Admin): destructive or operational ────────────────────────────────────
+    CatalogEntry {
+        method: "PUT",
+        path: "/api/admin/crons/{id}",
+        scope: Scope::Admin,
+        section: "Cron Jobs",
+        admin_paths: &["/admin/config/crons"],
+        summary: "Enable, rename or reschedule a cron job (its destination cannot be changed)",
+        params: ID_PARAM,
+        allowed_body_fields: &["name", "schedule", "enabled", "notificationEnabled", "notificationOn", "retryEnabled", "retryType", "retryCount", "retryDelay"],
+        redactions: CRON_REDACTIONS,
+    },
+    CatalogEntry {
+        method: "DELETE",
+        path: "/api/admin/crons/{id}",
+        scope: Scope::Admin,
+        section: "Cron Jobs",
+        admin_paths: &["/admin/config/crons"],
+        summary: "Delete a cron job",
+        params: ID_PARAM,
+        allowed_body_fields: &[],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "POST",
+        path: "/api/admin/crons/{id}/run",
+        scope: Scope::Admin,
+        section: "Cron Jobs",
+        admin_paths: &["/admin/config/crons"],
+        summary: "Run a cron job now",
+        params: ID_PARAM,
+        allowed_body_fields: &[],
+        redactions: CRON_REDACTIONS,
+    },
+    CatalogEntry {
+        method: "POST",
+        path: "/api/admin/notifications/test",
+        scope: Scope::Admin,
+        section: "Notifications",
+        admin_paths: &["/admin/config/notification"],
+        summary: "Send a test message through a saved channel: ntfy, telegram or discord",
+        params: &[],
+        allowed_body_fields: &["channel"],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "DELETE",
+        path: "/api/admin/storage/unreferenced",
+        scope: Scope::Admin,
+        section: "Resources",
+        admin_paths: &["/admin/resources"],
+        summary: "Delete uploaded files that nothing references",
+        params: &[],
+        allowed_body_fields: &["filenames"],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "POST",
+        path: "/api/admin/storage/migrate",
+        scope: Scope::Admin,
+        section: "Resources",
+        admin_paths: &["/admin/resources"],
+        summary: "Convert uploads to WebP and rewrite the references",
+        params: &[],
+        allowed_body_fields: &[],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "POST",
+        path: "/api/admin/migrate-gallery",
+        scope: Scope::Admin,
+        section: "Resources",
+        admin_paths: &["/admin/resources"],
+        summary: "Create missing gallery thumbnails, a batch at a time",
+        params: &[
+            Param { name: "batch", location: ParamLocation::Query, required: false, description: "Items per call (1-100, default 10)" },
+            Param { name: "skip", location: ParamLocation::Query, required: false, description: "Items to skip" },
+        ],
+        allowed_body_fields: &[],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "POST",
+        path: "/api/admin/security/sessions/{id}/revoke",
+        scope: Scope::Admin,
+        section: "Security",
+        admin_paths: &["/admin/security"],
+        summary: "Sign out an admin session",
+        params: ID_PARAM,
+        allowed_body_fields: &[],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "DELETE",
+        path: "/api/admin/analytics",
+        scope: Scope::Admin,
+        section: "Analytics",
+        admin_paths: &["/admin/analytics"],
+        summary: "Delete all analytics data",
+        params: &[],
+        allowed_body_fields: &[],
+        redactions: &[],
+    },
 ];
 
 /// Validate a Code Mode request path before matching against the catalog.
@@ -1711,11 +1880,17 @@ fn pattern_matches(pattern: &str, path: &str) -> bool {
     }
 }
 
-/// Match an HTTP method and validated path against `CATALOG` within `scope`.
+/// Match an HTTP method and validated path against `CATALOG` within `grants`.
 /// Exact literal path matches take precedence over parameterized `{id}` matches.
-pub fn match_entry(method: &str, path: &str, scope: Scope) -> Option<&'static CatalogEntry> {
+pub fn match_entry(method: &str, path: &str, grants: impl Into<Grants>) -> Option<&'static CatalogEntry> {
+    let grants = grants.into();
+    find_entry(method, path).filter(|e| grants.permits(e))
+}
+
+/// The row for a request, whoever asks.
+pub fn find_entry(method: &str, path: &str) -> Option<&'static CatalogEntry> {
     validate_path(path).ok()?;
-    let method_ok = |e: &&CatalogEntry| e.method.eq_ignore_ascii_case(method) && scope.allows(e.scope);
+    let method_ok = |e: &&CatalogEntry| e.method.eq_ignore_ascii_case(method);
 
     // Prefer exact literal matches first (e.g., `/api/themes/active` over `/api/themes/{id}`).
     if let Some(exact) = CATALOG.iter().filter(method_ok).find(|e| e.path == path) {
@@ -1772,16 +1947,20 @@ fn redact_segments(value: &mut Value, segments: &[&str]) {
     }
 }
 
-/// Generate an OpenAPI 3.1.0 document filtered to operations allowed by `scope`.
-pub fn openapi_document(scope: Scope) -> Value {
+/// Generate an OpenAPI 3.1.0 document filtered to operations allowed by `grants`.
+pub fn openapi_document(grants: impl Into<Grants>) -> Value {
+    let grants = grants.into();
     let mut paths = Map::new();
 
-    for entry in CATALOG.iter().filter(|e| scope.allows(e.scope)) {
+    for entry in CATALOG.iter().filter(|e| grants.permits(e)) {
         let method_key = entry.method.to_ascii_lowercase();
         let mut op = Map::new();
         op.insert("summary".into(), json!(entry.summary));
         op.insert("tags".into(), json!([entry.section]));
         op.insert("x-scope".into(), json!(entry.scope.as_str()));
+        if !also_writes(entry).is_empty() {
+            op.insert("x-also-writes".into(), json!(also_writes(entry)));
+        }
 
         if !entry.params.is_empty() {
             let params: Vec<Value> = entry
@@ -1851,13 +2030,14 @@ pub fn openapi_document(scope: Scope) -> Value {
         },
         "paths": Value::Object(paths),
     });
-    if scope.allows(Scope::Write) {
+    let uploads = grants.allows("Resources", Scope::Write);
+    if uploads || grants.allows("AI Core", Scope::Write) {
         if let Some(obj) = doc.as_object_mut() {
             obj.insert(
                 "x-codemode-upload".into(),
                 json!({
-                    "helper": "codemode.upload({ name, type, base64 })",
-                    "target": "POST /api/upload",
+                    "helper": "codemode.upload({ name, type, base64, to?, prompt? })",
+                    "target": "POST /api/upload (needs write on Resources), or to: /api/admin/ai/generate (write on AI Core)",
                     "scope": "write",
                     "description": "Uploads a base64-encoded image as multipart/form-data to /api/upload and returns { status, data }."
                 }),
