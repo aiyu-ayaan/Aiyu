@@ -622,3 +622,20 @@ fn a_section_grant_reaches_that_section_only() {
     assert!(spec["paths"]["/api/gallery"].is_null() && spec["paths"]["/api/blogs"]["post"].is_null());
     assert!(spec.get("x-codemode-upload").is_none());
 }
+
+#[test]
+fn nothing_that_repeats_a_cron_request_is_returned() {
+    let mut logs = json!({ "data": [{ "url": "https://x/secret", "log": "Authorization: Bearer secret", "status": "success" }] });
+    apply_redactions(&mut logs, match_entry("GET", "/api/admin/crons/logs", Scope::Read).unwrap().redactions);
+    assert!(!logs.to_string().contains("secret") && logs["data"][0]["status"] == "success", "{logs}");
+
+    let job = json!({ "webhookUrl": "secret", "webhookHeaders": ["secret"], "webhookBody": "secret", "webhookEnv": ["secret"], "lastRunLog": "secret" });
+    for (method, path) in [("PUT", "/api/admin/crons/x"), ("POST", "/api/admin/crons/x/run")] {
+        let mut reply = json!({ "data": job });
+        apply_redactions(&mut reply, match_entry(method, path, Scope::Admin).unwrap().redactions);
+        assert!(!reply.to_string().contains("secret"), "{method} {path}: {reply}");
+    }
+    let mut list = json!({ "data": [job] });
+    apply_redactions(&mut list, match_entry("GET", "/api/admin/crons", Scope::Read).unwrap().redactions);
+    assert!(!list.to_string().contains("secret"), "{list}");
+}

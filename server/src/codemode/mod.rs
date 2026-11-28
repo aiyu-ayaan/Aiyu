@@ -306,6 +306,11 @@ async fn dispatch_request(
         return Err(format!("{} (the token needs {needs})", refused()));
     }
 
+    // Searching the logs would answer questions about the text that is redacted from them.
+    if entry.path == "/api/admin/crons/logs" && obj.get("query").is_some_and(|q| q.get("search").is_some()) {
+        return Err("query parameter `search` is not available for cron logs".into());
+    }
+
     // 3. Enforce allowed body fields (read routes and body-less writes accept no body).
     let req_body = match obj.get("body") {
         None | Some(Value::Null) => None,

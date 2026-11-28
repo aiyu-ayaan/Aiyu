@@ -206,3 +206,18 @@ async fn unlinking_keeps_the_content_and_drops_the_sync_state() {
     assert_eq!(body["data"]["pinnedFields"], json!([]));
     assert_eq!(link_of(&app, "Project", "repoFullName", "p1").await, None);
 }
+
+#[tokio::test]
+async fn linking_the_same_repository_again_changes_nothing() {
+    let app = test_app().await;
+    insert(&app.state, "GitHub", json!({ "id": "g", "data": { "username": "Me" } })).await;
+    let mut row = project("p1");
+    row["source"] = "github".into();
+    row["repoFullName"] = "Me/Repo".into();
+    insert(&app.state, "Project", row).await;
+
+    let (status, body) = send(&app, true, "POST", "/api/projects/p1/github", Some(json!({ "repo": "me/repo" }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["repoFullName"], "Me/Repo");
+    assert!(body["data"]["pinnedFields"].as_array().is_none_or(Vec::is_empty), "{body}");
+}

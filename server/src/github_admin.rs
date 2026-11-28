@@ -360,6 +360,10 @@ pub async fn link_repo(State(state): State<AppState>, Path(id): Path<String>, re
         if project["repoFullName"].as_str().is_some_and(|current| !current.is_empty() && !current.eq_ignore_ascii_case(name)) {
             return Ok(failure(StatusCode::CONFLICT, "Project is linked to another repository. Unlink it first."));
         }
+        // Already linked to it: leave the pins as they are, or every synced field would be frozen.
+        if project["source"] == "github" && project["repoFullName"].as_str().is_some_and(|c| c.eq_ignore_ascii_case(name)) {
+            return Ok(ok(json!({ "success": true, "data": project, "sync": null })));
+        }
         let owner = github_sync::linked_project(&state, name).await?;
         if !owner.is_null() && owner["_id"] != project["_id"] {
             return Ok(failure(StatusCode::CONFLICT, "Repository is already linked to another project"));

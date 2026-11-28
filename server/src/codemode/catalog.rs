@@ -201,9 +201,10 @@ const AI_CREDIT_FIELDS: &[&str] = &["name", "offer", "url", "noCard", "freeApi",
 const AI_PROMPT_FIELDS: &[&str] = &["title", "role", "prompt", "displayOrder"];
 
 /// Secret fields stripped from `GET /api/admin/crons` (which decrypts `webhookEnv`).
-const CRONS_REDACTIONS: &[&str] = &["data[].webhookEnv", "data[].webhookUrl", "data[].webhookHeaders", "data[].webhookBody"];
-const CRON_REDACTIONS: &[&str] = &["data.webhookEnv", "data.webhookUrl", "data.webhookHeaders", "data.webhookBody"];
-const CRON_LOG_REDACTIONS: &[&str] = &["data[].url"];
+const CRONS_REDACTIONS: &[&str] = &["data[].webhookEnv", "data[].webhookUrl", "data[].webhookHeaders", "data[].webhookBody", "data[].lastRunLog"];
+const CRON_REDACTIONS: &[&str] = &["data.webhookEnv", "data.webhookUrl", "data.webhookHeaders", "data.webhookBody", "data.lastRunLog"];
+/// A run log repeats the request that was sent, headers and body included.
+const CRON_LOG_REDACTIONS: &[&str] = &["data[].url", "data[].log"];
 
 /// Webhook URLs and tokens stripped from `GET /api/admin/notifications`.
 const NOTIFICATIONS_REDACTIONS: &[&str] = &[
@@ -770,8 +771,7 @@ pub const CATALOG: &[CatalogEntry] = &[
             Param { name: "limit", location: ParamLocation::Query, required: false, description: "Items per page (1-50, default 10)" },
             Param { name: "status", location: ParamLocation::Query, required: false, description: "Filter by status: success or failure" },
             Param { name: "cronId", location: ParamLocation::Query, required: false, description: "Filter by cron job id" },
-            Param { name: "search", location: ParamLocation::Query, required: false, description: "Search cron name, URL, or log output" },
-        ],
+                    ],
         allowed_body_fields: &[],
         redactions: CRON_LOG_REDACTIONS,
     },
@@ -998,7 +998,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         scope: Scope::Write,
         section: "Projects",
         admin_paths: &["/admin/projects"],
-        summary: "Delete a portfolio project by id",
+        summary: "Delete a portfolio project by id (apps linked to it are unlinked)",
         params: ID_PARAM,
         allowed_body_fields: &[],
         redactions: &[],
@@ -1012,6 +1012,28 @@ pub const CATALOG: &[CatalogEntry] = &[
         summary: "Reorder portfolio projects by orderedIds",
         params: &[],
         allowed_body_fields: &["orderedIds"],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "POST",
+        path: "/api/projects/{id}/github",
+        scope: Scope::Write,
+        section: "Projects",
+        admin_paths: &["/admin/projects"],
+        summary: "Link a project to a repository of the configured GitHub account and sync it; filled fields are kept",
+        params: ID_PARAM,
+        allowed_body_fields: &["repo"],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "DELETE",
+        path: "/api/projects/{id}/github",
+        scope: Scope::Write,
+        section: "Projects",
+        admin_paths: &["/admin/projects"],
+        summary: "Unlink a project from its GitHub repository; its content is kept",
+        params: ID_PARAM,
+        allowed_body_fields: &[],
         redactions: &[],
     },
     // Apps (Deployments)
@@ -1043,7 +1065,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         scope: Scope::Write,
         section: "Apps",
         admin_paths: &["/admin/apps"],
-        summary: "Delete a hosted app/deployment by id",
+        summary: "Delete a hosted app/deployment by id (its legal app is unlinked)",
         params: ID_PARAM,
         allowed_body_fields: &[],
         redactions: &[],
@@ -1411,7 +1433,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         scope: Scope::Write,
         section: "Resume Studio",
         admin_paths: &["/admin/resume"],
-        summary: "Publish a compiled PDF as the site resume",
+        summary: "Publish a compiled PDF as the site resume (writes the site configuration)",
         params: &[],
         allowed_body_fields: &["pdfBase64", "filename"],
         redactions: &[],
@@ -1780,7 +1802,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         scope: Scope::Admin,
         section: "Resources",
         admin_paths: &["/admin/resources"],
-        summary: "Convert uploads to WebP and rewrite the references",
+        summary: "Convert uploads to WebP and rewrite the references in every section",
         params: &[],
         allowed_body_fields: &[],
         redactions: &[],

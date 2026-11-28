@@ -287,11 +287,15 @@ pub async fn permissions(State(state): State<AppState>, headers: HeaderMap) -> R
     let list: Vec<Value> = sections()
         .into_iter()
         .map(|(name, levels)| {
-            let operations: Vec<Value> = CATALOG
+            let mut operations: Vec<Value> = CATALOG
                 .iter()
                 .filter(|e| e.section == name)
                 .map(|e| json!({ "method": e.method, "path": e.path, "level": e.scope.as_str(), "summary": e.summary, "alsoWrites": also_writes(e) }))
                 .collect();
+            // `codemode.upload` is not a catalog row, but this is the grant it needs.
+            if name == "Resources" {
+                operations.push(json!({ "method": "POST", "path": "/api/upload", "level": "write", "summary": "Upload a file with codemode.upload (needed for images in any section)", "alsoWrites": [] }));
+            }
             json!({ "name": name, "levels": levels.iter().map(|l| l.as_str()).collect::<Vec<_>>(), "operations": operations })
         })
         .collect();
