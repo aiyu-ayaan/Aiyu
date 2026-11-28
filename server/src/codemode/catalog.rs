@@ -80,11 +80,15 @@ impl From<&Grants> for Grants {
     }
 }
 
-/// Claims a route needs besides its own, because it changes those records too.
+/// Claims a route needs besides its own, because it reads or changes those records too.
 pub fn requires(entry: &CatalogEntry) -> &'static [&'static str] {
     match entry.claim {
         "github.sync.run" => &["projects.create", "projects.update"],
         "seo.fix.run" => &["blogs.update", "projects.update", "apps.update", "config.update"],
+        "projects.repository.link" => &["projects.update"],
+        "resume.publish" => &["config.update"],
+        // The analyzer sends the security audit log to the AI, and the AI log keeps what was sent.
+        "health.logs.analyze" | "ai.logs.read" => &["security.audit.read"],
         _ => &[],
     }
 }
