@@ -185,6 +185,19 @@ fn pins(existing: &Value) -> Vec<&str> {
     list(&existing["pinnedFields"]).iter().filter_map(Value::as_str).collect()
 }
 
+/// The pins of a hand-made project that gets a repository: all it already says stays, the sync fills the gaps.
+pub fn adopted_pins(existing: &Value) -> Vec<Value> {
+    let mut all = list(&existing["pinnedFields"]).to_vec();
+    for field in SYNCABLE.into_iter().chain(["readme"]) {
+        let value = &existing[field];
+        let empty = value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty()) || value.as_array().is_some_and(Vec::is_empty);
+        if !empty && !all.iter().any(|p| p == field) {
+            all.push(field.into());
+        }
+    }
+    all
+}
+
 /// What a sync may write over `existing`: unpinned syncable fields the repo has a value for.
 pub fn merge(existing: &Value, incoming: &Map<String, Value>) -> Map<String, Value> {
     let pinned = pins(existing);
@@ -432,7 +445,8 @@ pub async fn token(state: &AppState) -> anyhow::Result<Option<String>> {
 
 /// The project row linked to exactly this repo, client-shaped; Null when there is none.
 pub async fn linked_project(state: &AppState, full_name: &str) -> anyhow::Result<Value> {
-    let sql = format!(r#"SELECT {} FROM "Project" WHERE "repoFullName" = $1"#, db::row_json("Project"));
+    // GitHub names ignore case.
+    let sql = format!(r#"SELECT {} FROM "Project" WHERE lower("repoFullName") = lower($1) ORDER BY "createdAt" LIMIT 1"#, db::row_json("Project"));
     let raw: Option<String> = sqlx::query_scalar(&sql)
         .bind(full_name)
         .fetch_optional(&state.db)
@@ -480,10 +494,12 @@ async fn sync_one(state: &AppState, full_name: &str, token: Option<&str>, only_i
     let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     let mut row = patch;
     row.insert("source".into(), "github".into());
-    row.insert("repoFullName".into(), full_name.into());
+    // A linked project keeps its stored spelling; a new one takes GitHub's.
+    let stored = text_or(&existing["repoFullName"], &text_or(&repo["full_name"], full_name));
+    row.insert("repoFullName".into(), stored.into());
     row.insert("repoData".into(), data);
     row.insert("syncedAt".into(), now.clone().into());
-    if let Some(readme) = &readme {
+    if let Some(readme) = readme.as_ref().filter(|_| !pins(&existing).contains(&"readme")) {
         row.insert("readme".into(), readme.clone().into());
         row.insert("readmeFetchedAt".into(), now.into());
     }
@@ -574,6 +590,12 @@ mod tests {
 
     /// Made by scripts/perf/github-fixtures.mjs from src/lib/githubProjects.js.
     const FIXTURES: &str = include_str!("../tests/fixtures/github-projects.json");
+
+    #[test]
+    fn adopting_a_repository_pins_what_the_project_already_says() {
+        let existing = json!({ "name": "Mine", "description": " ", "techStack": [], "year": "2024", "readme": "# r", "pinnedFields": ["name"] });
+        assert_eq!(adopted_pins(&existing), [json!("name"), json!("year"), json!("readme")]);
+    }
 
     #[test]
     fn matches_the_javascript_policy() {

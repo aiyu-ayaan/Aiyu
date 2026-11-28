@@ -18,6 +18,7 @@ import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackP
 import BlogLinkInput from './BlogLinkInput';
 import DatePickerInput from './DatePickerInput';
 import ProjectAppLinks from './ProjectAppLinks';
+import ProjectGithubLink from './github/ProjectGithubLink';
 import { Badge, Field, Panel } from './ui';
 import '@/app/styles/admin-projects.css';
 
@@ -524,6 +525,7 @@ const ProjectForm = ({ initialData, isEdit = false }) => {
                     </div>
                 </Panel>
 
+                {isEdit && initialData?._id && <ProjectGithubLink project={initialData} />}
                 {isEdit && initialData?._id && <ProjectAppLinks project={initialData} />}
 
                 <Panel

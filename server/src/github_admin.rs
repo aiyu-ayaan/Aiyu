@@ -2,7 +2,7 @@
 //! webhook (src/app/api/github/{config,sync,webhook}).
 
 use axum::{
-    extract::{RawQuery, Request, State},
+    extract::{Path, RawQuery, Request, State},
     http::{HeaderMap, StatusCode},
     response::Response,
 };
@@ -13,6 +13,7 @@ use sha2::Sha256;
 
 use crate::{
     AppState,
+    admin_content::PROJECT,
     admin_settings::failure,
     api::{json_status, log_error, query_map, signed_in, truthy},
     github_sync, pages,
@@ -324,6 +325,85 @@ pub async fn run_sync(State(state): State<AppState>, req: Request) -> Response {
     let count = |s: &str| results.iter().filter(|r| r["status"] == s).count();
     let summary = json!({ "created": count("created"), "updated": count("updated"), "failed": count("error") });
     ok(json!({ "success": true, "data": { "results": results, "rejected": selection.rejected, "summary": summary } }))
+}
+
+// ── one project's link ─────────────────────────────────────────────────────────────────────────────────
+
+fn link_failed(err: anyhow::Error) -> Response {
+    if write::is_duplicate(&err) {
+        return failure(StatusCode::CONFLICT, "Repository is already linked to another project");
+    }
+    log_error("/api/projects/{id}/github", &err);
+    failure(StatusCode::INTERNAL_SERVER_ERROR, "Failed to change the repository link")
+}
+
+/// `POST /api/projects/{id}/github` with `{ repo }`: ties an existing project to one of the account's repositories
+/// and syncs it. What the project already says is pinned, so nothing hand-written is overwritten.
+pub async fn link_repo(State(state): State<AppState>, Path(id): Path<String>, req: Request) -> Response {
+    let (parts, body) = req.into_parts();
+    if !signed_in(&state, &parts.headers).await {
+        return refused();
+    }
+    let body = write::json_body(body).await.unwrap_or(Value::Null);
+    let Some(repo) = body["repo"].as_str().filter(|r| !r.trim().is_empty()) else {
+        return failure(StatusCode::BAD_REQUEST, "repo is required");
+    };
+    let result: anyhow::Result<Response> = async {
+        let selected = match selection(&state, &[repo.into()]).await? {
+            Ok(s) => s,
+            Err(reply) => return Ok(reply),
+        };
+        let Some(name) = selected.names.first() else { return Ok(failure(StatusCode::BAD_REQUEST, "Repository is hidden from sync")) };
+        let Some(project) = write::find(&state.db, "Project", &id).await? else {
+            return Ok(failure(StatusCode::NOT_FOUND, "Project not found"));
+        };
+        if project["repoFullName"].as_str().is_some_and(|current| !current.is_empty() && !current.eq_ignore_ascii_case(name)) {
+            return Ok(failure(StatusCode::CONFLICT, "Project is linked to another repository. Unlink it first."));
+        }
+        let owner = github_sync::linked_project(&state, name).await?;
+        if !owner.is_null() && owner["_id"] != project["_id"] {
+            return Ok(failure(StatusCode::CONFLICT, "Repository is already linked to another project"));
+        }
+        let token = selected.token.as_deref();
+        // Ask GitHub before writing: a repository that cannot be read is never linked.
+        let found = match github_sync::fetch_repo(&state, name, token).await {
+            Ok(found) => found,
+            Err(err) if err.status == Some(404) => {
+                return Ok(failure(StatusCode::NOT_FOUND, "Repository not found or not visible to the configured token"));
+            }
+            Err(err) => return Ok(failure(StatusCode::BAD_GATEWAY, &err.message)),
+        };
+        let full_name = found["full_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(name).to_string();
+        let patch = json!({ "source": "github", "repoFullName": full_name, "pinnedFields": github_sync::adopted_pins(&project) });
+        write::update(&state.db, &PROJECT, &id, write::prepare(&PROJECT, &patch)?).await?;
+        let sync = github_sync::sync(&state, std::slice::from_ref(&full_name), token, false).await;
+        let project = write::find(&state.db, "Project", &id).await?;
+        Ok(ok(json!({ "success": true, "data": project, "sync": sync.first() })))
+    }
+    .await;
+    result.unwrap_or_else(link_failed)
+}
+
+/// `DELETE /api/projects/{id}/github`: the project becomes a hand-made one again and keeps its content.
+pub async fn unlink_repo(State(state): State<AppState>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    if !signed_in(&state, &headers).await {
+        return refused();
+    }
+    let result: anyhow::Result<Response> = async {
+        let patch = json!({
+            "source": "manual", "repoFullName": null, "repoData": null, "syncedAt": null, "readmeFetchedAt": null, "pinnedFields": [],
+        });
+        let mut data = write::prepare(&PROJECT, &patch)?;
+        // `OptJson` stores a JSON null as text; the column itself must be empty.
+        data.insert("repoData".into(), Value::Null);
+        let Some(project) = write::update(&state.db, &PROJECT, &id, data).await? else {
+            return Ok(failure(StatusCode::NOT_FOUND, "Project not found"));
+        };
+        crate::indexing::auto(&state, vec![write::ping(&["/projects".to_string()], "URL_UPDATED")]);
+        Ok(ok(json!({ "success": true, "data": project })))
+    }
+    .await;
+    result.unwrap_or_else(link_failed)
 }
 
 // ── webhook ────────────────────────────────────────────────────────────────────────────────────────────

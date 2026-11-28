@@ -140,3 +140,69 @@ async fn the_migration_clears_links_that_were_already_stale() {
     assert_eq!(link_of(&app, "Deployment", "projectId", "stale").await, None);
     assert_eq!(link_of(&app, "LegalApp", "deploymentId", "l1").await, None);
 }
+
+#[tokio::test]
+async fn a_repository_name_is_matched_without_case() {
+    let app = test_app().await;
+    let mut row = project("p1");
+    row["source"] = "github".into();
+    row["repoFullName"] = "Me/Repo".into();
+    insert(&app.state, "Project", row).await;
+
+    let found = aiyu_server::github_sync::linked_project(&app.state, "me/repo").await.unwrap();
+    assert_eq!(found["_id"], "p1");
+    assert!(aiyu_server::github_sync::linked_project(&app.state, "me/rep_").await.unwrap().is_null());
+}
+
+#[tokio::test]
+async fn linking_a_repository_is_refused_when_it_should_be() {
+    let app = test_app().await;
+    insert(&app.state, "Project", project("manual")).await;
+    let mut taken = project("taken");
+    taken["source"] = "github".into();
+    taken["repoFullName"] = "Me/Taken".into();
+    insert(&app.state, "Project", taken).await;
+
+    let link = "/api/projects/manual/github";
+    for method in ["POST", "DELETE"] {
+        let (status, _) = send(&app, false, method, link, Some(json!({ "repo": "me/x" }))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} needs a session");
+    }
+    let (status, body) = send(&app, true, "POST", link, Some(json!({ "repo": "me/x" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "no username yet: {body}");
+
+    insert(&app.state, "GitHub", json!({ "id": "g", "data": { "username": "Me", "hiddenRepos": ["secret"] } })).await;
+    for (repo, expected) in [
+        ("", StatusCode::BAD_REQUEST),
+        ("other/x", StatusCode::BAD_REQUEST),
+        ("me/x/../../y", StatusCode::BAD_REQUEST),
+        ("me/secret", StatusCode::BAD_REQUEST),
+        ("me/taken", StatusCode::CONFLICT),
+    ] {
+        let (status, body) = send(&app, true, "POST", link, Some(json!({ "repo": repo }))).await;
+        assert_eq!(status, expected, "{repo}: {body}");
+    }
+    let (status, _) = send(&app, true, "POST", "/api/projects/taken/github", Some(json!({ "repo": "me/another" }))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "already linked elsewhere");
+    let (status, _) = send(&app, true, "POST", "/api/projects/none/github", Some(json!({ "repo": "me/x" }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(link_of(&app, "Project", "repoFullName", "manual").await, None);
+}
+
+#[tokio::test]
+async fn unlinking_keeps_the_content_and_drops_the_sync_state() {
+    let app = test_app().await;
+    let mut row = project("p1");
+    row["source"] = "github".into();
+    row["repoFullName"] = "Me/Repo".into();
+    row["readme"] = "# kept".into();
+    row["pinnedFields"] = json!(["name"]);
+    insert(&app.state, "Project", row).await;
+
+    let (status, body) = send(&app, true, "DELETE", "/api/projects/p1/github", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["source"], "manual");
+    assert_eq!(body["data"]["readme"], "# kept");
+    assert_eq!(body["data"]["pinnedFields"], json!([]));
+    assert_eq!(link_of(&app, "Project", "repoFullName", "p1").await, None);
+}

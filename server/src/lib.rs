@@ -150,6 +150,7 @@ fn limited_api(state: &AppState) -> Router<AppState> {
         .route("/api/themes/{id}", put(content::update_theme).delete(content::delete_theme))
         .route("/api/projects", post(content::create_project))
         .route("/api/projects/reorder", patch(content::reorder_projects))
+        .route("/api/projects/{id}/github", post(github_admin::link_repo).delete(github_admin::unlink_repo))
         .route("/api/projects/{id}", put(content::update_project).delete(content::delete_project))
         .route("/api/deployments", post(content::create_deployment))
         .route("/api/deployments/reorder", patch(content::reorder_deployments))
