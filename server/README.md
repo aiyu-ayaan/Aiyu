@@ -70,7 +70,7 @@ Search-engine pings run after the reply (`indexing.rs`) and never fail a write.
 | `restore.rs`, `drive.rs` | restore of backups, Google Drive |
 | `ai_core.rs`, `ai_modes.rs` | AI settings, provider calls, writing modes, captions, health analyzer |
 | `seo_admin.rs`, `indexing.rs` | SEO audit, crawl and fixer; Google Indexing API and automatic pings |
-| `codemode/{mod,mcp,catalog,sandbox,token}.rs` | the MCP endpoint (`mcp.rs`), allow-listed OpenAPI catalog, `boa_engine` child sandbox, and `AgentToken` CRUD/auth |
+| `codemode/{mod,mcp,catalog,examples,sandbox,token}.rs` | the MCP endpoint (`mcp.rs`), allow-listed OpenAPI catalog, `boa_engine` child sandbox, and `AgentToken` CRUD/auth |
 | `export.rs` | backup zip |
 
 `crypto.rs` and `session.rs` read values written by the former Node code (encrypted DB fields, the `session` cookie).

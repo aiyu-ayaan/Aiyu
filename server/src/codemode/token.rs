@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     AppState, auth,
+    codemode::examples,
     codemode::catalog::{CATALOG, Grants, OTHER_ROUTES, Scope, also_writes, openapi_document, sections},
     db::{Stamp, new_id},
     write,
@@ -309,9 +310,25 @@ pub async fn api_reference(State(state): State<AppState>, headers: HeaderMap) ->
     }
     let other: Vec<Value> = OTHER_ROUTES
         .iter()
-        .map(|(method, path, section, access, summary)| json!({ "method": method, "path": path, "section": section, "access": access, "summary": summary }))
+        .map(|(method, path, section, access, summary)| {
+            let bodies: Vec<Value> = examples::of(examples::OTHER_EXAMPLES, method, path)
+                .map(|e| {
+                    let value: Value = serde_json::from_str(e.body).unwrap_or_default();
+                    json!({ "title": e.title, "required": e.required, "contentType": "application/json", "body": value })
+                })
+                .chain(examples::FORMS.iter().filter(|f| f.0 == *method && f.1 == *path).map(|f| json!({ "title": "", "required": [], "contentType": f.2, "body": f.3 })))
+                .collect();
+            json!({ "method": method, "path": path, "section": section, "access": access, "summary": summary, "examples": bodies })
+        })
         .collect();
-    (StatusCode::OK, Json(json!({ "success": true, "spec": openapi_document(Scope::Admin), "other": other }))).into_response()
+    let mut spec = openapi_document(Scope::Admin);
+    // Agents send these through `codemode.upload`; over REST they are forms.
+    for (method, path, kind, example) in examples::FORMS {
+        if let Some(op) = spec["paths"].get_mut(*path).and_then(|p| p.get_mut(method.to_ascii_lowercase())) {
+            op["requestBody"] = json!({ "content": { *kind: { "example": example } } });
+        }
+    }
+    (StatusCode::OK, Json(json!({ "success": true, "spec": spec, "other": other }))).into_response()
 }
 
 /// `DELETE /api/admin/codemode/tokens/{id}`: revoke an agent token.

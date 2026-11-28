@@ -652,7 +652,10 @@ fn body_fields_carry_the_types_their_columns_need() {
     assert_eq!(field("/api/deployments", "post", "displayOrder"), json!({ "type": "integer" }));
     assert_eq!(field("/api/legal/apps/{id}/documents", "post", "published"), json!({ "type": "boolean" }));
     assert_eq!(field("/api/gallery", "post", "width"), json!({ "type": "integer" }));
-    assert_eq!(field("/api/themes/active", "patch", "variant"), json!({}));
+    // No column: the type comes from the example.
+    assert_eq!(field("/api/themes/active", "patch", "variant"), json!({ "type": "string" }));
+    assert_eq!(field("/api/home", "put", "statusSection"), json!({ "type": "object" }));
+    assert_eq!(field("/api/about", "put", "skills")["type"], "array");
 }
 
 /// The API reference page lists the catalog and `OTHER_ROUTES`: together they must be exactly the router's API.

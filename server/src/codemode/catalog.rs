@@ -3,7 +3,10 @@
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
-use crate::write::{Kind, Table};
+use crate::{
+    codemode::examples::{self, Example},
+    write::{Kind, Table},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scope {
@@ -2068,6 +2071,19 @@ fn field_schema(path: &str, field: &str) -> Value {
     }
 }
 
+/// The JSON type of an example value; empty (any) for null.
+fn value_schema(value: &Value) -> Value {
+    match value {
+        Value::String(_) => json!({ "type": "string" }),
+        Value::Bool(_) => json!({ "type": "boolean" }),
+        Value::Number(n) if n.is_i64() => json!({ "type": "integer" }),
+        Value::Number(_) => json!({ "type": "number" }),
+        Value::Array(items) => json!({ "type": "array", "items": items.first().map_or(json!({}), value_schema) }),
+        Value::Object(_) => json!({ "type": "object" }),
+        Value::Null => json!({}),
+    }
+}
+
 /// Generate an OpenAPI 3.1.0 document filtered to operations allowed by `grants`.
 pub fn openapi_document(grants: impl Into<Grants>) -> Value {
     let grants = grants.into();
@@ -2101,26 +2117,33 @@ pub fn openapi_document(grants: impl Into<Grants>) -> Value {
         }
 
         if !entry.allowed_body_fields.is_empty() {
+            let shown: Vec<&Example> = examples::of(examples::EXAMPLES, entry.method, entry.path).collect();
+            let values: Vec<(&str, Value)> = shown.iter().map(|e| (e.title, serde_json::from_str(e.body).unwrap_or_default())).collect();
             let props: Map<String, Value> = entry
                 .allowed_body_fields
                 .iter()
-                .map(|&f| (f.to_string(), field_schema(entry.path, f)))
-                .collect();
-            op.insert(
-                "requestBody".into(),
-                json!({
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": props,
-                                "additionalProperties": false,
-                            }
-                        }
+                .map(|&f| {
+                    let mut schema = field_schema(entry.path, f);
+                    // A field with no column takes its type from an example.
+                    if schema == json!({}) {
+                        schema = values.iter().find_map(|(_, v)| v.get(f)).map_or(schema, value_schema);
                     }
-                }),
-            );
+                    (f.to_string(), schema)
+                })
+                .collect();
+            let mut schema = json!({ "type": "object", "properties": props, "additionalProperties": false });
+            if let Some(required) = shown.first().map(|e| e.required).filter(|r| !r.is_empty()) {
+                schema["required"] = json!(required);
+            }
+            let mut content = json!({ "schema": schema });
+            match &values[..] {
+                [] => {}
+                [(_, value)] => content["example"] = value.clone(),
+                many => {
+                    content["examples"] = Value::Object(many.iter().map(|(title, value)| (title.to_string(), json!({ "value": value }))).collect());
+                }
+            }
+            op.insert("requestBody".into(), json!({ "required": true, "content": { "application/json": content } }));
         }
 
         if !entry.redactions.is_empty() {

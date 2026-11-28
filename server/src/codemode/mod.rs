@@ -1,6 +1,7 @@
 //! Code Mode: catalog, OpenAPI generation, sandboxed JavaScript execution, and agent tokens.
 
 pub mod catalog;
+pub mod examples;
 pub mod mcp;
 pub mod sandbox;
 pub mod token;
