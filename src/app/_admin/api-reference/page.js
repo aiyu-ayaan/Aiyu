@@ -202,7 +202,7 @@ function CodeModeTokensPanel() {
         const confirmed = await confirm({
             title: `Revoke "${token.name}"?`,
             message:
-                'Any agent using this token will immediately lose access to POST /api/codemode/search and POST /api/codemode/execute.',
+                'Any agent using this token will immediately lose access to /api/mcp and the /api/codemode endpoints.',
             confirmText: 'Revoke',
             danger: true,
         });
@@ -277,6 +277,7 @@ function CodeModeTokensPanel() {
                         Issue short-lived bearer tokens for AI agents. Tokens expire automatically after{' '}
                         <strong className="text-[var(--text-primary)]">30 days</strong> and work{' '}
                         <strong className="text-[var(--text-primary)]">only</strong> on{' '}
+                        <code className="adm-code">/api/mcp</code>,{' '}
                         <code className="adm-code">POST /api/codemode/search</code> and{' '}
                         <code className="adm-code">POST /api/codemode/execute</code> — they are rejected on
                         all other routes.
