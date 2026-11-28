@@ -130,12 +130,18 @@ access.
 
 "Never" means the catalog has no row, so no token of any scope can call it.
 
+**Permissions.** A token is `read`, `write`, or custom: a level per section (`read` < `write` < `admin`), stored in
+`AgentToken.permissions` (`0004_agent_token_permissions.sql`). `admin` rows are closed to `read` and `write` tokens.
+`also_writes` in `catalog.rs` names the extra sections GitHub sync and SEO fix need. Side effects that need no extra
+grant: deleting a project or app unlinks its children, publishing the resume writes the config, and the WebP
+migration rewrites references everywhere.
+
 | Admin section | Read | Write | Never |
 |---|---|---|---|
 | Dashboard | `version`, `health` | | |
 | Home | `GET home` | `PUT home` | |
 | About | `GET about` | `PUT about` | |
-| Projects | `projects`, `projects/{id}`, `{id}/links` | create, update, delete, reorder | |
+| Projects | `projects`, `projects/{id}`, `{id}/links` | create, update, delete, reorder, link and unlink a repository | |
 | Apps | `deployments`, `{id}`, `{id}/links` | create, update, delete, reorder | |
 | Legal | `legal/apps`, `{id}`, `legal/documents/{id}` | apps and documents CRUD | |
 | Blogs | `blogs?all=true`, `blogs/{id}` | create, update, delete | blog API token |
@@ -148,16 +154,16 @@ access.
 | Themes | `themes`, `themes/active`, `themes/{id}` | CRUD, activate | |
 | Desktop, Terminal, Settings, Config | `GET config` (redacted) | `PUT config`, listed fields only | secret and webhook fields |
 | Ads | `admin/ads` | `PUT admin/ads` | |
-| Analytics | `admin/analytics` | | reset |
+| Analytics | `admin/analytics` | admin: reset | |
 | SEO & Crawl | `admin/seo/config`, `admin/seo/audit` | config, `crawl`, `index`, `fix` | |
 | Social & Metadata | `admin/social` | `PUT admin/social` | |
 | Server Health | `health/metrics`, `uptime`, `targets` | targets, `uptime/check`, `analyze` | |
 | GitHub | `github/stats`, `github/config`, `github/sync` | `PUT github/config` (no secrets), run sync | token, webhook secret, webhook |
-| Cron Jobs | `crons` (env redacted), `logs`, `timezone` | `timezone` | create, edit, delete, run, `crons/env`, template preview (reads site data past the redactions) |
-| Notifications | `admin/notifications` (URLs and tokens redacted) | | save, test |
-| Security | `security/audit`, `security/sessions` | | revoke |
+| Cron Jobs | `crons`, `logs` (URLs, headers, bodies, env and log text redacted), `timezone` | `timezone`; admin: enable, rename, reschedule, run, delete | create, change destination, `crons/env`, template preview (templates read secrets) |
+| Notifications | `admin/notifications` (URLs and tokens redacted) | admin: test a saved channel | save |
+| Security | `security/audit`, `security/sessions` | admin: revoke | |
 | Database | `gdrive/status`, `gdrive/list` | `gdrive/backup` | export, import, restore, delete, disconnect, OAuth, Drive config |
-| Resources | `admin/storage`, `storage/migrate` preview, `admin/icons` | uploads (phase 4), purge cache | delete unreferenced, both migrations |
+| Resources | `admin/storage`, `storage/migrate` preview, `admin/icons` | uploads, purge cache; admin: delete unreferenced, both migrations | |
 | AI Core | `ai/config`, `ai/models`, `ai/logs` | `ai/text`, `ai/generate` (cost money) | keys, provider validation |
 | API Reference | `admin/system-prompt` | | all token management, `auth/*` |
 
@@ -197,7 +203,7 @@ Each phase ends with `cargo test` passing.
 
 1. **Transport:** Approach A — plain HTTP (`POST /api/codemode/search` and `POST /api/codemode/execute`), no MCP.
 2. **Engine:** `boa_engine` 0.22 with `IdleModuleLoader`, running in the hidden `aiyu-server codemode-sandbox` child process.
-3. **Catalog:** 120 allow-listed catalog rows (53 `read` + 67 `write`) covering every admin section, with strict body-field allow lists on writes and explicit redactions on reads.
+3. **Catalog:** allow-listed rows (`read`, `write` and 9 `admin`) covering every admin section, with strict body-field allow lists on writes and explicit redactions on reads.
 4. **Default token expiry:** 30 days, stored in `AgentToken` (`server/migrations/0002_agent_tokens.sql`, excluded from backup exports).
 5. **Additional secret-redaction fixes landed during implementation:**
    - Patched `misc::sanitize` to strip `gdriveConfig`, `ai.gatewayApiKey`, and `ai.providers[].apiKey` so `GET /api/admin/system-prompt` never leaks secrets.

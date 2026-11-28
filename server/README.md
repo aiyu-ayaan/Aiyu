@@ -17,6 +17,7 @@ and runs the scheduled tasks. Plan and progress: `development/TODO.md`.
 | AI Hub writes | skill categories, skills, recommendations, credits, prompts, `/api/ai/seed` |
 | Contact form | `/api/contact/message`: the public `POST` (with notifications and the n8n webhook), the admin `GET` and `DELETE` |
 | Notifications, previews | `/api/admin/notifications/test`, `/api/og-preview` (public hosts only) |
+| Project repository link | `POST`/`DELETE /api/projects/{id}/github` |
 | Admin settings | `/api/admin/{ads,social,notifications}`, `seo/config`, `blogs/token`, `codemode/tokens[/{id}]`, `crons`, `crons/{id}`, `crons/{id}/run`, `crons/{env,logs,preview,timezone}`, `health/targets`, `analytics`, `security/*` |
 | Code Mode | `POST /api/codemode/search`, `POST /api/codemode/execute` (scoped `aiyu_agent_...` bearer tokens only) |
 | Crawler and agent files | `robots.txt`, `sitemap.xml`, `ads.txt`, `auth.md`, `/docs/api` |
@@ -39,8 +40,9 @@ Responses are compressed (brotli, gzip; zips, PDFs, fonts and video are skipped)
   `Authorization: Bearer <token>`, the blog API token.
 - `POST /api/codemode/search` and `POST /api/codemode/execute` accept **only** a scoped Code Mode agent token
   (`Authorization: Bearer aiyu_agent_...`, created on `/admin/api-reference` via `GET/POST /api/admin/codemode/tokens`
-  and revoked via `DELETE /api/admin/codemode/tokens/{id}`). Agent tokens are rejected on every other route; `write`-scope
-  mutations are allow-listed per catalog row and recorded in `AuditLog`.
+  and revoked via `DELETE /api/admin/codemode/tokens/{id}`). Agent tokens are rejected on every other route. A token is `read`,
+  `write`, or custom (`read`, `write` or `admin` per catalog section); changes are allow-listed per catalog row and
+  recorded in `AuditLog`.
 - `/api/analytics/track` and sign-in are public.
 - `limited_api()` in `src/lib.rs` applies the API rate limit: add every new `POST`, `PUT`, `PATCH` or `DELETE`
   route there.
@@ -121,7 +123,7 @@ Reads `.env` from the working directory.
 
 Code Mode runs agent-submitted JavaScript (`async () => { ... }`) in a fresh `aiyu-server codemode-sandbox` child process powered by `boa_engine` (with `IdleModuleLoader` and no filesystem, network, env, or timer APIs).
 
-- **Endpoints**: `POST /api/codemode/search` (`codemode.spec()`), `POST /api/codemode/execute` (`codemode.spec()`, `codemode.request(...)`, and `codemode.upload(...)` for `write` tokens), plus session-only management at `GET/POST /api/admin/codemode/tokens` and `DELETE /api/admin/codemode/tokens/{id}`.
+- **Endpoints**: `POST /api/codemode/search` (`codemode.spec()`), `POST /api/codemode/execute` (`codemode.spec()`, `codemode.request(...)`, and `codemode.upload(...)` with write on Resources or AI Core), plus session-only management at `GET/POST /api/admin/codemode/tokens`, `DELETE /api/admin/codemode/tokens/{id}` and `GET /api/admin/codemode/permissions`.
 - **Sandbox & rate limits**: 64 KB max script size, 30 s wall-clock timeout, 128 MB `RLIMIT_AS` child memory cap, 50 `codemode.request` calls per run, 2 MB router reply cap, 2 concurrent runs (HTTP 429 when full), 30 runs/min per IP, and 24,000-character output cap (`--- TRUNCATED ---`).
 
 ## CLI subcommands

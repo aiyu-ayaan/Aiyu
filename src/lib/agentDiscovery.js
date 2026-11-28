@@ -112,13 +112,13 @@ Admin routes under /api/admin require the site's session cookie. Agents can disc
 
 AI agents can inspect and call allow-listed admin APIs through two HTTP endpoints using a scoped Code Mode agent token (\`Authorization: Bearer aiyu_agent_...\`):
 
-- \`POST /api/codemode/search\` — Runs a short JavaScript async arrow function in an isolated sandbox with \`codemode.spec()\` (the OpenAPI 3.1 document filtered to routes permitted by the token's scope).
-- \`POST /api/codemode/execute\` — Runs a short JavaScript async arrow function with \`codemode.spec()\`, \`codemode.request({ method, path, query, body })\`, and (with \`write\` scope) \`codemode.upload({ name, type, base64 })\`.
+- \`POST /api/codemode/search\` — Runs a short JavaScript async arrow function in an isolated sandbox with \`codemode.spec()\` (the OpenAPI 3.1 document filtered to the operations the token grants).
+- \`POST /api/codemode/execute\` — Runs a short JavaScript async arrow function with \`codemode.spec()\`, \`codemode.request({ method, path, query, body })\`, and \`codemode.upload({ name, type, base64, to?, prompt? })\`.
 
 Request body: \`{ "code": "async () => { ... }" }\`.
 Reply: \`{ "success": true, "result": ..., "logs": [], "truncated": false }\` (or \`{ "success": false, "error": "...", "logs": [] }\`).
 
-Code Mode tokens expire after 30 days, support \`read\` (default) or \`write\` scope, are accepted **only** on \`/api/codemode/*\`, and are created/revoked on \`/admin/api-reference\`.
+Code Mode tokens expire after 30 days, are \`read\` (default), \`write\`, or custom with a level per section, are accepted **only** on \`/api/codemode/*\`, and are created/revoked on \`/admin/api-reference\`.
 
 - Agent skill: ${toAbsoluteSiteUrl('/.well-known/agent-skills/aiyu-codemode/SKILL.md')}
 - Authentication guide: ${toAbsoluteSiteUrl('/auth.md')}
@@ -321,7 +321,8 @@ lives in the OAuth discovery documents linked below.
   is required. Start here; most portfolio content is readable without auth.
 - **Code Mode agent tokens** — Scoped bearer tokens (\`aiyu_agent_...\`) for
   \`POST /api/codemode/search\` and \`POST /api/codemode/execute\`. Tokens expire
-  after **30 days**, support \`read\` (default) or \`write\` scope, and are
+  after **30 days**, are \`read\` (default), \`write\`, or custom (no access,
+  read, write or admin for each section), and are
   accepted **only** on \`/api/codemode/*\` (rejected with \`401\` on every other
   route). Writes made through Code Mode are recorded in the admin audit log.
 - **Blog / AI Hub API token** — Legacy single bearer token for \`POST /api/blogs\`
@@ -347,8 +348,8 @@ Aiyu does not offer dynamic client registration. Agent bearer tokens are minted
 by the site owner in the admin panel:
 
 1. Owner opens ${toAbsoluteSiteUrl('/admin/api-reference')}.
-2. Owner creates a **Code Mode agent token** (choosing a name and \`read\` or
-   \`write\` scope; valid for 30 days, shown once) and shares it with the agent
+2. Owner creates a **Code Mode agent token** (choosing a name and \`read\`,
+   \`write\`, or a level per section; valid for 30 days, shown once) and shares it with the agent
    operator out of band.
 3. The agent calls \`POST /api/codemode/search\` or \`POST /api/codemode/execute\`
    with the token:
@@ -453,23 +454,29 @@ Content-Type: application/json
 - Reply on success: \`{ "success": true, "result": <value>, "logs": [...], "truncated": false }\`
 - Reply on error: \`{ "success": false, "error": "<message>", "logs": [...] }\`
 
-## Authentication & Scopes
+## Authentication & Permissions
 
 - Tokens use the \`aiyu_agent_\` prefix, expire after **30 days**, and work **only** on \`POST /api/codemode/search\` and \`POST /api/codemode/execute\`.
 - Tokens are minted and revoked on \`/admin/api-reference\` (see \`/auth.md\`).
-- \`read\` scope (default): allows read-only catalog routes with sensitive secrets redacted.
-- \`write\` scope: allows read routes plus allow-listed write routes and media uploads. Every write is recorded in the admin audit log.
+- \`read\` (default): read operations in every section, with secrets redacted.
+- \`write\`: read plus write operations and uploads in every section.
+- Custom: a level for each section, \`read\` < \`write\` < \`admin\`. Sections without a grant are closed. Only a custom token can hold \`admin\`, which covers: enable, rename, reschedule, run and delete cron jobs; test a saved notification channel; delete unreferenced uploads and convert images; revoke sessions; reset analytics.
+- A refused call says what is missing: \`route not allowed: PUT /api/home (the token needs write on Home)\`.
+- Some operations also need write on another section (\`x-also-writes\` in the spec): GitHub sync needs Projects.
+- Every change is recorded in the admin audit log.
+- Never available to any token: sign-in, tokens, database export, import and restore, Google Drive settings, creating cron jobs or changing where they send, cron secrets, saving notification channels, and AI provider keys.
 
 ## Sandbox Globals
 
 The script must evaluate to an \`async () => { ... }\` function. No network, filesystem, environment, timers, \`fetch\`, \`process\`, or \`require\` exist inside the sandbox.
 
 - \`POST /api/codemode/search\`:
-  - \`codemode.spec()\` — returns the OpenAPI 3.1 JSON document filtered to the routes your token's scope may call.
+  - \`codemode.spec()\` — returns the OpenAPI 3.1 JSON document filtered to the operations your token grants.
 - \`POST /api/codemode/execute\`:
-  - \`codemode.spec()\` — same scope-filtered OpenAPI 3.1 document.
+  - \`codemode.spec()\` — the same filtered OpenAPI 3.1 document.
   - \`codemode.request({ method, path, query, body })\` — calls an allow-listed internal \`/api/...\` route (path must start with \`/api/\` with no \`..\`, \`//\`, \`%\`, \`?\`, or \`#\`; pass query params via \`query\`).
-  - \`codemode.upload({ name, type, base64 })\` — (\`write\` scope only) uploads a base64-encoded image through the admin image upload pipeline.
+  - \`codemode.upload({ name, type, base64 })\` — (write on Resources) uploads a base64-encoded image; the address is in \`data\`.
+  - \`codemode.upload({ name, type, base64, to: "/api/admin/ai/generate", prompt })\` — (write on AI Core) captions an image instead.
 
 ## Limits
 
@@ -483,6 +490,13 @@ The script must evaluate to an \`async () => { ... }\` function. No network, fil
 | Concurrent runs | 2 (HTTP 429 when full) |
 | Rate limit | 30 runs / minute / IP |
 | Output size | 24,000 characters (then \`--- TRUNCATED ---\`) |
+
+## Linking Projects, Apps and Legal pages
+
+- An app belongs to a project: send \`projectId\` to \`POST\` or \`PUT /api/deployments\` (an empty value unlinks).
+- A legal app belongs to an app: send \`deploymentId\` to \`POST\` or \`PUT /api/legal/apps\`.
+- A project follows a repository: \`POST /api/projects/{id}/github\` with \`{ "repo": "owner/name" }\`, \`DELETE\` to unlink. The repository must belong to the configured account. Fields already filled are kept.
+- Deleting a project or app unlinks what pointed at it.
 
 ## Examples
 

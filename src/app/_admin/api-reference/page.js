@@ -319,7 +319,7 @@ function CodeModeTokensPanel() {
 
                         <Field
                             label="Scope"
-                            help="Default is read-only."
+                            help="Default is read-only. Custom grants a level per section."
                         >
                             <select
                                 value={scope}
@@ -896,7 +896,7 @@ Content-Type: application/json`;
                                         <code className="adm-code whitespace-nowrap">
                                             {'{ "code": "..." }'}
                                         </code>{' '}
-                                        to inspect the scope-filtered OpenAPI catalog or call allow-listed
+                                        to inspect the operations the token grants or call allow-listed
                                         admin routes inside an isolated sandbox.
                                     </p>
                                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -954,8 +954,9 @@ Content-Type: application/json`;
                                                             codemode.upload({'{ name, type, base64 }'})
                                                         </code>
                                                         <span>
-                                                            (<code className="adm-code whitespace-nowrap">write</code>{' '}
-                                                            scope only)
+                                                            (needs <code className="adm-code whitespace-nowrap">write</code>{' '}
+                                                            on Resources, or on AI Core with{' '}
+                                                            <code className="adm-code">to</code>)
                                                         </span>
                                                     </li>
                                                 </ul>
