@@ -348,3 +348,21 @@ async fn uptime_checks_follow_redirects_only_within_a_host() {
     assert_eq!((code("away").await, code("same").await), (302, 200), "{body}");
     assert_eq!(other_hits.load(Ordering::SeqCst), 0);
 }
+
+/// A client that hangs up mid-request cannot keep its change out of the audit log.
+#[tokio::test]
+async fn a_dropped_request_is_still_audited() {
+    let app = test_app().await;
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    admin_target(&app, "slow", &format!("http://127.0.0.1:{}/", silent.local_addr().unwrap().port())).await;
+    let auth = api_token(&app, &["health.uptime.run"]).await;
+    let mut req = Request::builder().method("POST").uri("/api/admin/health/uptime/check").header("host", "localhost")
+        .header(header::AUTHORIZATION, &auth).body(Body::empty()).unwrap();
+    req.extensions_mut().insert(ConnectInfo(SocketAddr::from(([10, 2, 2, 1], 5000))));
+    let request = tokio::spawn(app.router.clone().oneshot(req));
+    // The handler is running once it has connected.
+    let _held = tokio::time::timeout(Duration::from_secs(5), silent.accept()).await.unwrap().unwrap();
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    assert_eq!(count(&app, r#"SELECT count(*) FROM "AuditLog" WHERE details LIKE '%uptime/check via=api%'"#).await, 1);
+}

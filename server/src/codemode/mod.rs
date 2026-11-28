@@ -268,17 +268,17 @@ async fn forward(
         http_req.extensions_mut().insert(peer);
     }
 
-    // Dispatch directly to inner_router (bypassing only the external layers).
-    let res = crate::inner_router(state.clone())
-        .oneshot(http_req)
-        .await
-        .map_err(|e| format!("internal dispatch error: {e}"))?;
-
+    // Recorded first: a caller that hangs up cancels this future, and the change may already be made.
     if entry.scope != Scope::Read {
         let path = uri.split('?').next().unwrap_or(uri);
         record_write_audit(state, caller, token_name, via, entry.method, path).await;
     }
-    Ok(res)
+
+    // Dispatch directly to inner_router (bypassing only the external layers).
+    crate::inner_router(state.clone())
+        .oneshot(http_req)
+        .await
+        .map_err(|e| format!("internal dispatch error: {e}"))
 }
 
 async fn dispatch_request(
