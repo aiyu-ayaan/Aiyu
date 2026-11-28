@@ -115,10 +115,12 @@ AI agents can inspect and call allow-listed admin APIs through two HTTP endpoint
 - \`POST /api/codemode/search\` — Runs a short JavaScript async arrow function in an isolated sandbox with \`codemode.spec()\` (the OpenAPI 3.1 document filtered to the operations the token grants).
 - \`POST /api/codemode/execute\` — Runs a short JavaScript async arrow function with \`codemode.spec()\`, \`codemode.request({ method, path, query, body })\`, and \`codemode.upload({ name, type, base64, to?, prompt? })\`.
 
+MCP clients connect to ${toAbsoluteSiteUrl('/api/mcp')} (Streamable HTTP, same bearer token) and get the same two operations as the tools \`search\` and \`execute\`.
+
 Request body: \`{ "code": "async () => { ... }" }\`.
 Reply: \`{ "success": true, "result": ..., "logs": [], "truncated": false }\` (or \`{ "success": false, "error": "...", "logs": [] }\`).
 
-Code Mode tokens expire after 30 days, are \`read\` (default), \`write\`, or custom with a level per section, are accepted **only** on \`/api/codemode/*\`, and are created/revoked on \`/admin/api-reference\`.
+Code Mode tokens expire after 30 days, are \`read\` (default), \`write\`, or custom with a level per section, are accepted **only** on \`/api/codemode/*\` and \`/api/mcp\`, and are created/revoked on \`/admin/api-reference\`.
 
 - Agent skill: ${toAbsoluteSiteUrl('/.well-known/agent-skills/aiyu-codemode/SKILL.md')}
 - Authentication guide: ${toAbsoluteSiteUrl('/auth.md')}
@@ -365,6 +367,8 @@ by the site owner in the admin panel:
 See the \`aiyu-codemode\` skill (${toAbsoluteSiteUrl('/.well-known/agent-skills/aiyu-codemode/SKILL.md')})
 and ${toAbsoluteSiteUrl('/docs/api')} for sandbox globals, limits, and examples.
 
+MCP clients use ${toAbsoluteSiteUrl('/api/mcp')} with the same header. There is no OAuth flow for it: configure the token in the client.
+
 ## Revocation
 
 Code Mode agent tokens and the blog API token are revoked on
@@ -440,6 +444,16 @@ When WebMCP is available, use the exposed navigation and search tools before scr
 
 Use this skill to discover and call allow-listed Aiyu admin APIs through the Rust Code Mode sandbox instead of per-endpoint tool schemas.
 
+## MCP
+
+\`\`\`bash
+claude mcp add --transport http --scope user aiyu ${toAbsoluteSiteUrl('/api/mcp')} \\
+  --header "Authorization: Bearer aiyu_agent_<token>"
+agy mcp add --type http --header "Authorization: Bearer aiyu_agent_<token>" aiyu ${toAbsoluteSiteUrl('/api/mcp')}
+\`\`\`
+
+Streamable HTTP, stateless, tools \`search\` and \`execute\` with one argument, \`code\`. Without MCP, use the endpoints below.
+
 ## Endpoints
 
 \`\`\`http
@@ -456,7 +470,7 @@ Content-Type: application/json
 
 ## Authentication & Permissions
 
-- Tokens use the \`aiyu_agent_\` prefix, expire after **30 days**, and work **only** on \`POST /api/codemode/search\` and \`POST /api/codemode/execute\`.
+- Tokens use the \`aiyu_agent_\` prefix, expire after **30 days**, and work **only** on \`/api/mcp\`, \`POST /api/codemode/search\` and \`POST /api/codemode/execute\`.
 - Tokens are minted and revoked on \`/admin/api-reference\` (see \`/auth.md\`).
 - \`read\` (default): read operations in every section, with secrets redacted.
 - \`write\`: read plus write operations and uploads in every section.

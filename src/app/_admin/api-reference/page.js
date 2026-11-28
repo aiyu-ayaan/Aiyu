@@ -617,6 +617,13 @@ Website database context (JSON, indentation 2)
     const systemPromptCurl = `curl -X GET "http://localhost:3000/api/admin/system-prompt" \\
   -H "Cookie: token=<admin_session_token>"`;
 
+    const siteOrigin = typeof window === 'undefined' ? 'http://localhost:3000' : window.location.origin;
+    const mcpClientCommands = `# Claude Code
+claude mcp add --transport http --scope user aiyu ${siteOrigin}/api/mcp \\
+  --header "Authorization: Bearer aiyu_agent_YOUR_TOKEN"
+
+# Antigravity (flags go before the name)
+agy mcp add --type http --header "Authorization: Bearer aiyu_agent_YOUR_TOKEN" aiyu ${siteOrigin}/api/mcp`;
     const codeModeHeaders = `Authorization: Bearer aiyu_agent_<YOUR_AGENT_TOKEN>
 Content-Type: application/json`;
     const codeModeSearchCurl = `curl -X POST "http://localhost:3000/api/codemode/search" \\
@@ -872,7 +879,7 @@ Content-Type: application/json`;
                     ) && <CodeModeTokensPanel />}
 
                     {matchesFilter(
-                        'codemode code mode api search execute sandbox spec request upload limits curl js'
+                        'codemode code mode api search execute sandbox spec request upload limits curl js mcp claude antigravity'
                     ) && (
                         <Panel
                             id="codemode-api"
@@ -1011,6 +1018,14 @@ Content-Type: application/json`;
                                             </div>
                                         </dl>
                                     </div>
+                                </div>
+
+                                <div>
+                                    <p className="adm-label mb-1.5">
+                                        Connect an MCP client (tools: <code className="adm-code">search</code>,{' '}
+                                        <code className="adm-code">execute</code>)
+                                    </p>
+                                    <ApiCodeBlock language="bash" code={mcpClientCommands} />
                                 </div>
 
                                 <div>

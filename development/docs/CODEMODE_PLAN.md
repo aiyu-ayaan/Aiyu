@@ -1,6 +1,7 @@
 # Code Mode for the admin APIs (Rust only)
 
-Status: **implemented**. All 5 phases are built and verified. The old MCP server remains removed.
+Status: **implemented**. All 5 phases are built and verified. The old per-tool MCP server remains removed; Code Mode
+itself is served over MCP (see decision 1).
 
 ## Goal
 
@@ -201,7 +202,9 @@ Each phase ends with `cargo test` passing.
 
 ## Decisions (resolved)
 
-1. **Transport:** Approach A — plain HTTP (`POST /api/codemode/search` and `POST /api/codemode/execute`), no MCP.
+1. **Transport:** Approach B since 2026-11-28, at the owner's request: `search` and `execute` as MCP tools at `/api/mcp`
+   (`codemode/mcp.rs`, official `rmcp` SDK, stateless Streamable HTTP). The Approach A endpoints
+   (`POST /api/codemode/search` and `execute`) remain and share the same code.
 2. **Engine:** `boa_engine` 0.22 with `IdleModuleLoader`, running in the hidden `aiyu-server codemode-sandbox` child process.
 3. **Catalog:** allow-listed rows (`read`, `write` and 9 `admin`) covering every admin section, with strict body-field allow lists on writes and explicit redactions on reads.
 4. **Default token expiry:** 30 days, stored in `AgentToken` (`server/migrations/0002_agent_tokens.sql`, excluded from backup exports).

@@ -19,7 +19,7 @@ and runs the scheduled tasks. Plan and progress: `development/TODO.md`.
 | Notifications, previews | `/api/admin/notifications/test`, `/api/og-preview` (public hosts only) |
 | Project repository link | `POST`/`DELETE /api/projects/{id}/github` |
 | Admin settings | `/api/admin/{ads,social,notifications}`, `seo/config`, `blogs/token`, `codemode/tokens[/{id}]`, `crons`, `crons/{id}`, `crons/{id}/run`, `crons/{env,logs,preview,timezone}`, `health/targets`, `analytics`, `security/*` |
-| Code Mode | `POST /api/codemode/search`, `POST /api/codemode/execute` (scoped `aiyu_agent_...` bearer tokens only) |
+| Code Mode | `/api/mcp` (MCP), `POST /api/codemode/search`, `POST /api/codemode/execute` (scoped `aiyu_agent_...` bearer tokens only) |
 | Crawler and agent files | `robots.txt`, `sitemap.xml`, `ads.txt`, `auth.md`, `/docs/api` |
 | Uploads and storage | `/api/upload`, `/api/uploads/{file}`, `/api/admin/{images/upload,icons,storage,storage/migrate,storage/unreferenced,migrate-gallery}`. HEIC needs the system `libheif1` (loaded at run time) |
 | Health, resume, misc | `/api/admin/{health/metrics,health/uptime,health/uptime/check,purge-cache,resume,resume/compile,resume/publish,ai/logs,system-prompt}` |
@@ -120,6 +120,10 @@ Reads `.env` from the working directory.
 - **Seeding (`RUN_SEED`)**: driven by `seed.json` and AI page defaults emitted by the Vite build in `WEB_DIR`. `auto` (default) populates an empty database, `force` replaces base content (projects, apps, about, home, header, socials — destructive), and `false` disables seeding.
 
 ## Code Mode sandbox
+
+**MCP:** `/api/mcp` serves Code Mode to MCP clients with the official `rmcp` SDK: Streamable HTTP, stateless, JSON
+replies, two tools (`search`, `execute`). It takes the same agent token as `/api/codemode/*` (401 otherwise), accepts
+browser `Origin` only from the site and loopback, and allows 90 requests a minute per IP.
 
 Code Mode runs agent-submitted JavaScript (`async () => { ... }`) in a fresh `aiyu-server codemode-sandbox` child process powered by `boa_engine` (with `IdleModuleLoader` and no filesystem, network, env, or timer APIs).
 
