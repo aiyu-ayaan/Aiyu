@@ -178,7 +178,7 @@ pub async fn update(db: &Db, table: &Table, id: &str, mut data: Map<String, Valu
 }
 
 /// `prisma.<model>.delete` by id: the deleted row, or None. `table` is a constant.
-pub async fn delete(db: &Db, table: &str, id: &str) -> anyhow::Result<Option<Value>> {
+pub async fn delete<'e>(db: impl sqlx::Executor<'e, Database = sqlx::Sqlite>, table: &str, id: &str) -> anyhow::Result<Option<Value>> {
     let sql = format!(r#"DELETE FROM "{table}" WHERE id = $1 RETURNING {}"#, row_json(table));
     let raw: Option<String> = sqlx::query_scalar(&sql).bind(id).fetch_optional(db).await?;
     raw.as_deref().map(client).transpose()

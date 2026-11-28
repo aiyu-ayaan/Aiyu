@@ -256,11 +256,15 @@ struct Entry {
     /// Public list page: "/projects".
     base: &'static str,
     slug_prefix: &'static str,
+    /// The `(table, column)` that links to this one.
+    linked_from: (&'static str, &'static str),
 }
 
-const PROJECTS: Entry = Entry { table: &PROJECT, noun: "project", title: "Project", base: "/projects", slug_prefix: "project" };
+const PROJECTS: Entry = Entry { table: &PROJECT, noun: "project", title: "Project", base: "/projects", slug_prefix: "project", linked_from: ("Deployment", "projectId") };
 const DEPLOYMENTS: Entry =
-    Entry { table: &DEPLOYMENT, noun: "deployment", title: "Deployment", base: "/apps", slug_prefix: "app" };
+    Entry {
+    table: &DEPLOYMENT, noun: "deployment", title: "Deployment", base: "/apps", slug_prefix: "app", linked_from: ("LegalApp", "deploymentId"),
+};
 
 impl Entry {
     fn path(&self, row: &Value) -> String {
@@ -378,11 +382,21 @@ async fn update_entry(state: AppState, id: String, req: Request, entry: &Entry) 
     }
 }
 
+/// Deletes the row and clears the links to it: both or neither.
+async fn remove_unlinking(db: &Db, entry: &Entry, id: &str) -> anyhow::Result<Option<Value>> {
+    let (table, column) = entry.linked_from;
+    let mut tx = db::begin(db).await?;
+    sqlx::query(&format!(r#"UPDATE "{table}" SET "{column}" = NULL WHERE "{column}" = $1"#)).bind(id).execute(&mut *tx).await?;
+    let row = write::delete(&mut *tx, entry.table.name, id).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
 async fn delete_entry(state: AppState, id: String, req: Request, entry: &Entry) -> Response {
     if !signed_in(&state, req.headers()).await {
         return error(UNAUTHORIZED, "Unauthorized");
     }
-    match write::delete(&state.db, entry.table.name, &id).await {
+    match remove_unlinking(&state.db, entry, &id).await {
         Ok(Some(row)) => {
             let pings = vec![write::ping(&[entry.path(&row)], "URL_DELETED"), write::ping(&[entry.base.to_string()], "URL_UPDATED")];
             crate::indexing::auto(&state, pings);

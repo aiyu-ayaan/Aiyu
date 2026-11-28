@@ -20,6 +20,7 @@ pub type Query<'q> = sqlx::query::Query<'q, Sqlite, SqliteArguments<'q>>;
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_init.sql"),
     include_str!("../migrations/0002_agent_tokens.sql"),
+    include_str!("../migrations/0003_clear_stale_links.sql"),
 ];
 
 /// The pool connects lazily, so this never blocks or fails on a missing file (unless `create` is set, nothing is

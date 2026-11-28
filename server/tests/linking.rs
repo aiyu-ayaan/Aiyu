@@ -1,0 +1,142 @@
+//! Links between Projects, Apps, Legal apps and GitHub repositories.
+
+use aiyu_server::{
+    AppState,
+    config::{Config, parse_trusted},
+    db::{self, Stamp},
+    router,
+    session::Claims,
+};
+use axum::{
+    Router,
+    body::Body,
+    extract::ConnectInfo,
+    http::{Request, StatusCode, header},
+};
+use chrono::{TimeDelta, Utc};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use std::{net::SocketAddr, path::PathBuf};
+use tower::ServiceExt;
+
+struct TestApp {
+    router: Router,
+    state: AppState,
+    cookie: String,
+    db_path: PathBuf,
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", self.db_path.display()));
+        }
+    }
+}
+
+async fn insert(state: &AppState, table: &str, row: Value) {
+    db::insert_row(&state.db, table, row.as_object().unwrap()).await.unwrap();
+}
+
+async fn test_app() -> TestApp {
+    let id = db::new_id();
+    let db_path = std::env::temp_dir().join(format!("aiyu-linking-{id}.db"));
+    let mut state = AppState::new(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        jwt_secret: "test-jwt-secret-for-linking".into(),
+        trusted_proxies: parse_trusted("").unwrap(),
+        uploads_dir: std::env::temp_dir().join(format!("aiyu-linking-up-{id}")),
+        public_dir: "/nonexistent".into(),
+        database_path: db_path.clone(),
+        web_dir: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web/dist"),
+    })
+    .await
+    .unwrap();
+    state.db = db::connect(&db_path, true);
+    db::migrate(&state.db).await.unwrap();
+
+    let now = Utc::now().naive_utc();
+    sqlx::query(
+        r#"INSERT INTO "Session" (id, jti, label, "ipAddress", "userAgent", "lastSeenAt", "expiresAt", "createdAt")
+           VALUES ('s', 'jti', 'test', '127.0.0.1', 'test', $1, $2, $1)"#,
+    )
+    .bind(Stamp(now))
+    .bind(Stamp(now + TimeDelta::hours(1)))
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let token = state
+        .sessions
+        .sign(&Claims {
+            user: json!({ "username": "admin" }),
+            jti: Some("jti".into()),
+            expires: None,
+            iat: None,
+            exp: (Utc::now() + TimeDelta::hours(1)).timestamp() as u64,
+        })
+        .unwrap();
+
+    TestApp { router: router(state.clone()), state, cookie: format!("session={token}"), db_path }
+}
+
+async fn send(app: &TestApp, signed_in: bool, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let mut req = Request::builder().method(method).uri(uri).header("host", "localhost").header(header::CONTENT_TYPE, "application/json");
+    if signed_in {
+        req = req.header(header::COOKIE, &app.cookie);
+    }
+    let mut req = req.body(body.map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
+    req.extensions_mut().insert(ConnectInfo::<SocketAddr>("127.0.0.1:5555".parse().unwrap()));
+    let res = app.router.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+fn project(id: &str) -> Value {
+    json!({ "id": id, "name": id, "slug": id, "year": "2026", "status": "Working", "projectType": "Web", "description": "d" })
+}
+
+fn deployment(id: &str, project_id: &str) -> Value {
+    json!({ "id": id, "name": id, "slug": id, "appType": "Web", "hostingProvider": "VPS", "description": "d", "projectId": project_id })
+}
+
+async fn link_of(app: &TestApp, table: &str, column: &str, id: &str) -> Option<String> {
+    sqlx::query_scalar(&format!(r#"SELECT "{column}" FROM "{table}" WHERE id = $1"#)).bind(id).fetch_one(&app.state.db).await.unwrap()
+}
+
+#[tokio::test]
+async fn deleting_a_project_or_app_unlinks_what_pointed_at_it() {
+    let app = test_app().await;
+    insert(&app.state, "Project", project("p1")).await;
+    insert(&app.state, "Project", project("p2")).await;
+    insert(&app.state, "Deployment", deployment("d1", "p1")).await;
+    insert(&app.state, "Deployment", deployment("d2", "p2")).await;
+    insert(&app.state, "LegalApp", json!({ "id": "l1", "name": "l1", "slug": "l1", "deploymentId": "d1" })).await;
+
+    let (status, _) = send(&app, true, "DELETE", "/api/projects/p1", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(link_of(&app, "Deployment", "projectId", "d1").await, None);
+    assert_eq!(link_of(&app, "Deployment", "projectId", "d2").await.as_deref(), Some("p2"));
+
+    let (status, _) = send(&app, true, "DELETE", "/api/deployments/d1", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(link_of(&app, "LegalApp", "deploymentId", "l1").await, None);
+
+    let (status, _) = send(&app, true, "DELETE", "/api/projects/missing", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_migration_clears_links_that_were_already_stale() {
+    let app = test_app().await;
+    insert(&app.state, "Project", project("p1")).await;
+    insert(&app.state, "Deployment", deployment("good", "p1")).await;
+    insert(&app.state, "Deployment", deployment("stale", "gone")).await;
+    insert(&app.state, "LegalApp", json!({ "id": "l1", "name": "l1", "slug": "l1", "deploymentId": "gone" })).await;
+
+    sqlx::raw_sql(include_str!("../migrations/0003_clear_stale_links.sql")).execute(&app.state.db).await.unwrap();
+
+    assert_eq!(link_of(&app, "Deployment", "projectId", "good").await.as_deref(), Some("p1"));
+    assert_eq!(link_of(&app, "Deployment", "projectId", "stale").await, None);
+    assert_eq!(link_of(&app, "LegalApp", "deploymentId", "l1").await, None);
+}
