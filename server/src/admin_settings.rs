@@ -9,7 +9,6 @@ use axum::{
 };
 use chrono::{SecondsFormat, Utc};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::{
     AppState,
@@ -341,15 +340,6 @@ pub async fn put_notifications(State(state): State<AppState>, req: Request) -> R
 
 // ── API tokens ─────────────────────────────────────────────────────────────────────────────────────────
 
-/// A new bearer token, `<prefix>_<64 hex>`, with the hash and last four characters that get stored.
-fn new_token(prefix: &str) -> (String, String, String) {
-    let secret: [u8; 32] = rand::random();
-    let token = format!("{prefix}_{}", hex::encode(secret));
-    let hash = hex::encode(Sha256::digest(token.as_bytes()));
-    let last4 = token[token.len() - 4..].to_string();
-    (token, hash, last4)
-}
-
 /// `GET /api/admin/blogs/token`
 pub async fn blog_token(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if !signed_in(&state, &headers).await {
@@ -376,19 +366,6 @@ async fn store_blog_token(state: &AppState, hash: &str, last4: &str, created: Va
     let patch = object(json!({ "blogApiTokenHash": hash, "blogApiTokenLast4": last4, "blogApiTokenCreatedAt": created }));
     write::upsert_singleton(&state.db, &crate::admin_site::CONFIG, &patch).await?;
     Ok(())
-}
-
-/// `POST /api/admin/blogs/token`: a new token, shown this once.
-pub async fn create_blog_token(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if !signed_in(&state, &headers).await {
-        return unauthorized();
-    }
-    let (token, hash, last4) = new_token("blg");
-    if let Err(err) = store_blog_token(&state, &hash, &last4, now_iso().into()).await {
-        log_error("/api/admin/blogs/token", &err);
-        return failure(StatusCode::INTERNAL_SERVER_ERROR, "Failed to generate token");
-    }
-    ok(json!({ "success": true, "data": { "token": token, "createdAt": now_iso(), "last4": last4 } }))
 }
 
 /// `DELETE /api/admin/blogs/token`
@@ -505,13 +482,6 @@ pub async fn delete_target(State(state): State<AppState>, RawQuery(q): RawQuery,
 mod tests {
     use super::*;
 
-    #[test]
-    fn tokens_are_prefixed_and_stored_as_their_hash() {
-        let (token, hash, last4) = new_token("blg");
-        assert!(token.starts_with("blg_") && token.len() == 68 && token.ends_with(&last4), "{token}");
-        assert_eq!(hash, hex::encode(Sha256::digest(token.as_bytes())));
-        assert_ne!(new_token("blg").0, token);
-    }
 
     #[test]
     fn notification_updates_keep_unnamed_fields() {

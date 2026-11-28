@@ -3,6 +3,7 @@
 mod common;
 
 use aiyu_server::{
+    codemode::catalog::{Grants, Scope},
     AppState,
     codemode::{
         INTERNAL_AUTH_HEADER,
@@ -226,10 +227,10 @@ async fn create_agent_token(app: &TestApp, name: &str, scope: &str) -> (String, 
     let (status, body, _) = send(
         &app.router,
         "POST",
-        "/api/admin/codemode/tokens",
+        "/api/admin/tokens",
         "127.0.1.1",
         &[("cookie", &app.admin_cookie)],
-        Some(json!({ "name": name, "scope": scope })),
+        Some(json!({ "name": name, "claims": Grants::from(Scope::parse(scope).unwrap()).claims().collect::<Vec<_>>() })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "create token failed: {body}");
@@ -246,10 +247,10 @@ async fn token_crud_30_day_expiry_no_hash_and_excluded_from_backup() {
     let (status, created, _) = send(
         &app.router,
         "POST",
-        "/api/admin/codemode/tokens",
+        "/api/admin/tokens",
         "127.0.2.1",
         &[("cookie", &app.admin_cookie)],
-        Some(json!({ "name": "CI Reader" })),
+        Some(json!({ "name": "CI Reader", "claims": ["projects.list"] })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "body: {created}");
@@ -258,7 +259,9 @@ async fn token_crud_30_day_expiry_no_hash_and_excluded_from_backup() {
     assert!(raw_token.starts_with(TOKEN_PREFIX));
     assert_eq!(raw_token.len(), TOKEN_PREFIX.len() + 48);
     assert_eq!(created["item"]["name"], json!("CI Reader"));
-    assert_eq!(created["item"]["scope"], json!("read"));
+    assert_eq!(created["item"]["claims"], json!(["projects.list"]));
+    assert_eq!(created["item"]["channels"], json!(["api", "mcp"]));
+    assert_eq!(created["item"]["legacy"], json!(false));
     assert_eq!(created["item"]["lastFour"], json!(&raw_token[raw_token.len() - 4..]));
     assert!(created["item"].get("tokenHash").is_none());
 
@@ -272,7 +275,7 @@ async fn token_crud_30_day_expiry_no_hash_and_excluded_from_backup() {
     let (status, listed, raw_list) = send(
         &app.router,
         "GET",
-        "/api/admin/codemode/tokens",
+        "/api/admin/tokens",
         "127.0.2.1",
         &[("cookie", &app.admin_cookie)],
         None,
@@ -305,7 +308,7 @@ async fn token_crud_30_day_expiry_no_hash_and_excluded_from_backup() {
     let (status, revoked, _) = send(
         &app.router,
         "DELETE",
-        &format!("/api/admin/codemode/tokens/{id}"),
+        &format!("/api/admin/tokens/{id}"),
         "127.0.2.1",
         &[("cookie", &app.admin_cookie)],
         None,
@@ -356,8 +359,8 @@ async fn expired_malformed_and_cookie_auth_refused_and_agent_token_refused_on_no
     for (method, path) in [
         ("GET", "/api/admin/crons"),
         ("GET", "/api/admin/security/sessions"),
-        ("GET", "/api/admin/codemode/tokens"),
-        ("POST", "/api/admin/codemode/tokens"),
+        ("GET", "/api/admin/tokens"),
+        ("POST", "/api/admin/tokens"),
     ] {
         let (st, _, _) = send(
             &app.router,
@@ -376,7 +379,7 @@ async fn expired_malformed_and_cookie_auth_refused_and_agent_token_refused_on_no
     for (method, path) in [
         ("GET", "/api/admin/crons"),
         ("GET", "/api/admin/security/sessions"),
-        ("GET", "/api/admin/codemode/tokens"),
+        ("GET", "/api/admin/tokens"),
     ] {
         let (st, _, _) = send(
             &app.router,

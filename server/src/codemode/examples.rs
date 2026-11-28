@@ -75,8 +75,7 @@ pub const EXAMPLES: &[Example] = &[
 /// Routes of `OTHER_ROUTES`.
 #[rustfmt::skip]
 pub const OTHER_EXAMPLES: &[Example] = &[
-    Example { method: "POST", path: "/api/admin/codemode/tokens", title: "Per-section permissions", required: &["name"], body: r###"{"name":"Claude","permissions":{"Projects":"write","Blogs":"read"}}"### },
-    Example { method: "POST", path: "/api/admin/codemode/tokens", title: "Same level everywhere", required: &["name"], body: r###"{"name":"Reader","scope":"read"}"### },
+    Example { method: "POST", path: "/api/admin/tokens", title: "", required: &["name", "claims"], body: r###"{"name":"Blog publisher","claims":["blogs.create","uploads.images.create"],"channels":["api","mcp"],"expiresInDays":30}"### },
     Example { method: "POST", path: "/api/config", title: "", required: &[], body: r###"{"siteTitle":"Alex"}"### },
     Example { method: "POST", path: "/api/contact/message", title: "", required: &["name", "email", "message"], body: r###"{"name":"Sam","email":"sam@example.org","message":"Hello!"}"### },
     Example { method: "POST", path: "/api/analytics/track", title: "", required: &[], body: r###"{"type":"pageview","path":"/projects","sessionId":"3f1c9a","referrer":"https://google.com/"}"### },

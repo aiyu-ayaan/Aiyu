@@ -20,7 +20,7 @@ use tower::ServiceExt;
 use crate::{
     AppState,
     codemode::{
-        catalog::{Scope, apply_redactions, also_writes, find_entry, match_entry, openapi_document, validate_path},
+        catalog::{Scope, apply_redactions, find_entry, match_entry, openapi_document, validate_path},
         sandbox::{MAX_REPLY_BYTES, SandboxError, SandboxMode, SandboxResponse},
         token::VerifiedToken,
     },
@@ -211,12 +211,9 @@ async fn dispatch_request(
     // 2. Match against the catalog and the token's grants (deny by default; never /api/codemode/*).
     let refused = || format!("route not allowed: {} {}", method_str.to_ascii_uppercase(), path);
     let entry = find_entry(method_str, path).ok_or_else(refused)?;
-    if !token.grants.permits(entry) {
-        let mut needs = format!("{} on {}", entry.scope.as_str(), entry.section);
-        for section in also_writes(entry) {
-            needs.push_str(&format!(", write on {section}"));
-        }
-        return Err(format!("{} (the token needs {needs})", refused()));
+    let missing = token.grants.missing(entry);
+    if !missing.is_empty() {
+        return Err(format!("{} (the token lacks the claim {})", refused(), missing.join(", ")));
     }
 
     // Searching the logs would answer questions about the text that is redacted from them.
@@ -374,10 +371,9 @@ async fn dispatch_upload(
     if to != UPLOAD && to != CAPTION {
         return Err(format!("codemode.upload `to` must be {UPLOAD} or {CAPTION}"));
     }
-    let allowed = if to == UPLOAD { token.grants.allows("Resources", Scope::Write) } else { match_entry("POST", to, &token.grants).is_some() };
-    if !allowed {
-        let section = if to == UPLOAD { "Resources" } else { "AI Core" };
-        return Err(format!("codemode.upload to {to} needs write on {section}"));
+    if match_entry("POST", to, &token.grants).is_none() {
+        let claim = find_entry("POST", to).map_or("", |e| e.claim);
+        return Err(format!("codemode.upload to {to}: the token lacks the claim {claim}"));
     }
     // The second text part of the form: the stored name, or what the caption should say.
     let (field, text) = if to == UPLOAD { ("name", name) } else { ("prompt", obj.get("prompt").and_then(Value::as_str).unwrap_or("")) };

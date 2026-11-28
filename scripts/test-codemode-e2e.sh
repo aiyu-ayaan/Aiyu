@@ -127,19 +127,22 @@ LOGIN_RESP="$(curl -sS --max-time 10 -c "${COOKIE_JAR}" \
 echo "$LOGIN_RESP" | jq -e '.success == true' >/dev/null || fail "admin login failed: ${LOGIN_RESP}"
 pass "Admin login succeeded and session cookie saved"
 
-# 2. Create read and write agent tokens
+# 2. Create a token with every read claim and one with every read and write claim
+CLAIMS="$(curl -sS --max-time 10 -b "${COOKIE_JAR}" "${BASE_URL}/api/admin/tokens/claims")"
+READ_BODY="$(echo "$CLAIMS" | jq -c '{ name: "e2e-read-token", claims: [.sections[].claims[] | select(.write | not) | .claim] }')"
+WRITE_BODY="$(echo "$CLAIMS" | jq -c '{ name: "e2e-write-token", claims: [.sections[].claims[] | select((.write | not) or (.destructive | not) or (.method == "DELETE" and (.path | startswith("/api/projects")))) | .claim] }')"
 READ_TOKEN_RESP="$(curl -sS --max-time 10 -b "${COOKIE_JAR}" \
-  -X POST "${BASE_URL}/api/admin/codemode/tokens" \
+  -X POST "${BASE_URL}/api/admin/tokens" \
   -H "Content-Type: application/json" \
-  -d '{"name":"e2e-read-token","scope":"read"}')"
+  -d "${READ_BODY}")"
 READ_TOKEN="$(echo "$READ_TOKEN_RESP" | jq -r '.token // empty')"
 READ_TOKEN_ID="$(echo "$READ_TOKEN_RESP" | jq -r '.item.id // empty')"
 [[ "$READ_TOKEN" == aiyu_agent_* && -n "$READ_TOKEN_ID" ]] || fail "read token creation failed: ${READ_TOKEN_RESP}"
 
 WRITE_TOKEN_RESP="$(curl -sS --max-time 10 -b "${COOKIE_JAR}" \
-  -X POST "${BASE_URL}/api/admin/codemode/tokens" \
+  -X POST "${BASE_URL}/api/admin/tokens" \
   -H "Content-Type: application/json" \
-  -d '{"name":"e2e-write-token","scope":"write"}')"
+  -d "${WRITE_BODY}")"
 WRITE_TOKEN="$(echo "$WRITE_TOKEN_RESP" | jq -r '.token // empty')"
 WRITE_TOKEN_ID="$(echo "$WRITE_TOKEN_RESP" | jq -r '.item.id // empty')"
 [[ "$WRITE_TOKEN" == aiyu_agent_* && -n "$WRITE_TOKEN_ID" ]] || fail "write token creation failed: ${WRITE_TOKEN_RESP}"
@@ -332,7 +335,7 @@ pass "Infinite loop killed by wall-clock timeout and server recovered cleanly fo
 
 # 11. Revoke token and verify that /api/mcp then returns HTTP 401
 REVOKE_RESP="$(curl -sS --max-time 10 -b "${COOKIE_JAR}" \
-  -X DELETE "${BASE_URL}/api/admin/codemode/tokens/${READ_TOKEN_ID}")"
+  -X DELETE "${BASE_URL}/api/admin/tokens/${READ_TOKEN_ID}")"
 echo "$REVOKE_RESP" | jq -e '.success == true' >/dev/null || fail "token revoke failed: ${REVOKE_RESP}"
 
 REVOKED_STATUS="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \

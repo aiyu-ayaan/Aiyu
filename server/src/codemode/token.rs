@@ -1,4 +1,4 @@
-//! Code Mode agent tokens: generation, SHA-256 verification, and admin CRUD routes.
+//! Access tokens for the REST API and MCP: generation, SHA-256 verification, and the admin routes that manage them.
 
 use axum::{
     Json,
@@ -9,18 +9,20 @@ use axum::{
 use chrono::{NaiveDateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     AppState, auth,
     codemode::examples,
-    codemode::catalog::{CATALOG, Grants, OTHER_ROUTES, Scope, also_writes, openapi_document, sections},
+    codemode::catalog::{CATALOG, Grants, OTHER_ROUTES, Scope, is_destructive, openapi_document, requires, sections},
     db::{Stamp, new_id},
     write,
 };
 
 pub const TOKEN_PREFIX: &str = "aiyu_agent_";
 pub const DEFAULT_EXPIRY_DAYS: i64 = 30;
+/// No token lives longer.
+const MAX_EXPIRY_DAYS: i64 = 365;
 const RANDOM_BYTES: usize = 24; // 48 hex chars
 const MAX_NAME_LEN: usize = 120;
 
@@ -29,6 +31,27 @@ pub struct VerifiedToken {
     pub id: String,
     pub name: String,
     pub grants: Grants,
+}
+
+/// Where a token is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Api,
+    Mcp,
+}
+
+impl Channel {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Channel::Api => "api",
+            Channel::Mcp => "mcp",
+        }
+    }
+}
+
+/// Older tokens have no list and work over MCP only.
+fn channels_of(stored: Option<&str>) -> Vec<String> {
+    stored.map_or_else(|| vec![Channel::Mcp.as_str().into()], |raw| serde_json::from_str(raw).unwrap_or_default())
 }
 
 fn unauthorized() -> Response {
@@ -80,6 +103,15 @@ pub fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
+/// Whether the request presents one of these tokens, well formed or not.
+pub fn has_access_token(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|raw| raw.trim().split_once(' '))
+        .is_some_and(|(scheme, token)| scheme.eq_ignore_ascii_case("bearer") && token.trim().starts_with(TOKEN_PREFIX))
+}
+
 fn parse_bearer(headers: &HeaderMap) -> Option<&str> {
     let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
     let (scheme, token) = raw.split_once(' ')?;
@@ -94,30 +126,34 @@ fn parse_bearer(headers: &HeaderMap) -> Option<&str> {
     Some(token)
 }
 
-/// Authenticate a Code Mode request using `Authorization: Bearer aiyu_agent_...`.
-/// Rejects missing, malformed, unknown, revoked, or expired tokens with 401.
-pub async fn verify_agent_token(state: &AppState, headers: &HeaderMap) -> Result<VerifiedToken, Response> {
+/// Authenticate `Authorization: Bearer aiyu_agent_...` for `channel`. Missing, malformed, unknown, revoked and
+/// expired tokens get 401; a token made for the other channel only gets 403.
+pub async fn verify_agent_token(state: &AppState, headers: &HeaderMap, channel: Channel) -> Result<VerifiedToken, Response> {
     let token = parse_bearer(headers).ok_or_else(unauthorized)?;
     let digest = hash_token(token);
 
-    let row: Option<(String, String, String, Option<String>, Stamp, Option<Stamp>)> = sqlx::query_as(
-        r#"SELECT id, name, scope, permissions, "expiresAt", "revokedAt" FROM "AgentToken" WHERE "tokenHash" = $1 LIMIT 1"#,
+    type Row = (String, String, String, Option<String>, Option<String>, Option<String>, Stamp, Option<Stamp>);
+    let row: Option<Row> = sqlx::query_as(
+        r#"SELECT id, name, scope, permissions, claims, channels, "expiresAt", "revokedAt" FROM "AgentToken" WHERE "tokenHash" = $1 LIMIT 1"#,
     )
     .bind(&digest)
     .fetch_optional(&state.db)
     .await
     .map_err(|err| {
-        tracing::warn!(error = %err, "agent token lookup failed");
+        tracing::warn!(error = %err, "access token lookup failed");
         unauthorized()
     })?;
 
-    let (id, name, scope, permissions, expires_at, revoked_at) = row.ok_or_else(unauthorized)?;
+    let (id, name, scope, permissions, claims, channels, expires_at, revoked_at) = row.ok_or_else(unauthorized)?;
     let now = Utc::now().naive_utc();
     if revoked_at.is_some() || expires_at.0 <= now {
         return Err(unauthorized());
     }
-
-    let grants = stored_grants(&scope, permissions.as_deref()).ok_or_else(unauthorized)?;
+    let grants = stored_grants(&scope, permissions.as_deref(), claims.as_deref()).ok_or_else(unauthorized)?;
+    if !channels_of(channels.as_deref()).iter().any(|c| c == channel.as_str()) {
+        let message = format!("This token is not allowed on {}", channel.as_str().to_uppercase());
+        return Err((StatusCode::FORBIDDEN, Json(json!({ "success": false, "error": message }))).into_response());
+    }
 
     let _ = sqlx::query(r#"UPDATE "AgentToken" SET "lastUsedAt" = $1 WHERE id = $2"#)
         .bind(Stamp(now))
@@ -129,81 +165,118 @@ pub async fn verify_agent_token(state: &AppState, headers: &HeaderMap) -> Result
 }
 
 /// The grants a stored token has; None refuses it.
-fn stored_grants(scope: &str, permissions: Option<&str>) -> Option<Grants> {
-    match (scope, permissions) {
-        ("read", None) => Some(Grants::All(Scope::Read)),
-        ("write", None) => Some(Grants::All(Scope::Write)),
-        ("custom", Some(raw)) => {
+fn stored_grants(scope: &str, permissions: Option<&str>, claims: Option<&str>) -> Option<Grants> {
+    match (scope, permissions, claims) {
+        ("claims", None, Some(raw)) => serde_json::from_str::<Vec<String>>(raw).ok().map(Grants::of),
+        // Tokens made before claims.
+        ("read", None, None) => Some(Scope::Read.into()),
+        ("write", None, None) => Some(Scope::Write.into()),
+        ("custom", Some(raw), None) => {
             let map: BTreeMap<String, String> = serde_json::from_str(raw).ok()?;
-            map.into_iter().map(|(section, level)| Some((section, Scope::parse(&level)?))).collect::<Option<_>>().map(Grants::Sections)
+            let levels: BTreeMap<String, Scope> =
+                map.into_iter().map(|(section, level)| Some((section, Scope::parse(&level)?))).collect::<Option<_>>()?;
+            Some(Grants::tier(|section| levels.get(section).copied()))
         }
         _ => None,
     }
 }
 
-/// The `permissions` of a create request: known sections at levels they have. "none" leaves a section out.
-fn requested_permissions(value: &Value) -> Result<BTreeMap<String, String>, String> {
-    let map = value.as_object().ok_or("`permissions` must be an object of section names and levels")?;
-    let known = sections();
-    let mut out = BTreeMap::new();
-    for (section, level) in map {
-        let (_, levels) = known.iter().find(|(name, _)| name == section).ok_or_else(|| format!("Unknown section \"{section}\""))?;
-        let level = level.as_str().ok_or_else(|| format!("The level of \"{section}\" must be a string"))?;
-        if level == "none" {
-            continue;
-        }
-        if !Scope::parse(level).is_some_and(|l| levels.contains(&l)) {
-            let offered: Vec<&str> = levels.iter().map(|l| l.as_str()).collect();
-            return Err(format!("\"{section}\" offers: none, {}", offered.join(", ")));
-        }
-        out.insert(section.clone(), level.to_string());
-    }
-    if out.is_empty() {
-        return Err("Grant at least one permission".into());
-    }
-    Ok(out)
+/// What a create request asks for.
+struct Wanted {
+    name: String,
+    claims: BTreeSet<String>,
+    channels: BTreeSet<String>,
+    days: i64,
 }
 
-type TokenRow = (String, String, String, String, Stamp, Stamp, Option<Stamp>, Option<Stamp>, Option<String>);
+fn wanted(body: &Value) -> Result<Wanted, String> {
+    let name = body.get("name").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if name.is_empty() {
+        return Err("Token name is required".into());
+    }
+    if name.chars().count() > MAX_NAME_LEN {
+        return Err("Token name must be 120 characters or fewer".into());
+    }
+    // Refused, not ignored: a request in the old shape must not make a token its sender did not mean.
+    if let Some(unknown) = body.as_object().and_then(|o| o.keys().find(|k| !["name", "claims", "channels", "expiresInDays"].contains(&k.as_str()))) {
+        return Err(format!("Unknown field `{unknown}`"));
+    }
+    let strings = |key: &str| -> Option<BTreeSet<String>> {
+        body.get(key)?.as_array()?.iter().map(|v| v.as_str().map(str::to_string)).collect()
+    };
+    let claims = strings("claims").filter(|c| !c.is_empty()).ok_or("Choose at least one claim")?;
+    if let Some(unknown) = claims.iter().find(|claim| !CATALOG.iter().any(|e| e.claim == claim.as_str())) {
+        return Err(format!("Unknown claim \"{unknown}\""));
+    }
+    let channels = match body.get("channels") {
+        None => [Channel::Api, Channel::Mcp].iter().map(|c| c.as_str().to_string()).collect(),
+        Some(_) => strings("channels")
+            .filter(|c| !c.is_empty() && c.iter().all(|c| c == "api" || c == "mcp"))
+            .ok_or("`channels` must list api, mcp or both")?,
+    };
+    let days = match body.get("expiresInDays") {
+        None => DEFAULT_EXPIRY_DAYS,
+        Some(v) => v.as_i64().filter(|d| (1..=MAX_EXPIRY_DAYS).contains(d)).ok_or("`expiresInDays` must be from 1 to 365")?,
+    };
+    Ok(Wanted { name: name.to_string(), claims, channels, days })
+}
+
+#[derive(sqlx::FromRow)]
+#[sqlx(rename_all = "camelCase")]
+struct TokenRow {
+    id: String,
+    name: String,
+    last_four: String,
+    scope: String,
+    permissions: Option<String>,
+    claims: Option<String>,
+    channels: Option<String>,
+    created_at: Stamp,
+    expires_at: Stamp,
+    last_used_at: Option<Stamp>,
+    revoked_at: Option<Stamp>,
+}
+
+const COLUMNS: &str = r#"id, name, "lastFour", scope, permissions, claims, channels, "createdAt", "expiresAt", "lastUsedAt", "revokedAt""#;
 
 fn format_row(row: TokenRow) -> Value {
-    let (id, name, last_four, scope, created_at, expires_at, last_used_at, revoked_at, permissions) = row;
-    let permissions: Value = permissions.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or(Value::Null);
+    let grants = stored_grants(&row.scope, row.permissions.as_deref(), row.claims.as_deref()).unwrap_or_default();
     json!({
-        "id": id,
-        "name": name,
-        "lastFour": last_four,
-        "scope": scope,
-        "permissions": permissions,
-        "createdAt": iso(created_at.0),
-        "expiresAt": iso(expires_at.0),
-        "lastUsedAt": opt_iso(last_used_at),
-        "revokedAt": opt_iso(revoked_at),
+        "id": row.id,
+        "name": row.name,
+        "lastFour": row.last_four,
+        "claims": grants.claims().collect::<Vec<_>>(),
+        "channels": channels_of(row.channels.as_deref()),
+        // Made before claims: its claims come from a level.
+        "legacy": row.scope != "claims",
+        "createdAt": iso(row.created_at.0),
+        "expiresAt": iso(row.expires_at.0),
+        "lastUsedAt": opt_iso(row.last_used_at),
+        "revokedAt": opt_iso(row.revoked_at),
     })
 }
 
-/// `GET /api/admin/codemode/tokens`: list all agent tokens (never returns `tokenHash`).
+async fn row_by_id(state: &AppState, id: &str) -> Result<TokenRow, sqlx::Error> {
+    sqlx::query_as(&format!(r#"SELECT {COLUMNS} FROM "AgentToken" WHERE id = $1"#)).bind(id).fetch_one(&state.db).await
+}
+
+/// `GET /api/admin/tokens`: every token (never its hash).
 pub async fn list_tokens(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(res) = auth::require_session(&state, &headers).await {
         return res;
     }
-    let rows: Result<Vec<TokenRow>, _> = sqlx::query_as(
-        r#"SELECT id, name, "lastFour", scope, "createdAt", "expiresAt", "lastUsedAt", "revokedAt", permissions
-           FROM "AgentToken" ORDER BY "createdAt" DESC, id DESC"#,
-    )
-    .fetch_all(&state.db)
-    .await;
-
+    let rows: Result<Vec<TokenRow>, _> =
+        sqlx::query_as(&format!(r#"SELECT {COLUMNS} FROM "AgentToken" ORDER BY "createdAt" DESC, id DESC"#)).fetch_all(&state.db).await;
     match rows {
         Ok(rows) => {
             let tokens: Vec<Value> = rows.into_iter().map(format_row).collect();
             (StatusCode::OK, Json(json!({ "success": true, "tokens": tokens }))).into_response()
         }
-        Err(err) => internal_error("/api/admin/codemode/tokens", err.into()),
+        Err(err) => internal_error("/api/admin/tokens", err.into()),
     }
 }
 
-/// `POST /api/admin/codemode/tokens`: create an agent token (30-day expiry, shown once).
+/// `POST /api/admin/tokens` with `{ name, claims, channels?, expiresInDays? }`: the token is shown this once.
 pub async fn create_token(State(state): State<AppState>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
     if let Err(res) = auth::require_session(&state, &parts.headers).await {
@@ -212,98 +285,71 @@ pub async fn create_token(State(state): State<AppState>, req: Request) -> Respon
     let Some(body) = write::json_body(body).await.filter(Value::is_object) else {
         return bad_request("Invalid JSON body");
     };
-
-    let name = body
-        .get("name")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("");
-    if name.is_empty() {
-        return bad_request("Token name is required");
-    }
-    if name.chars().count() > MAX_NAME_LEN {
-        return bad_request("Token name must be 120 characters or fewer");
-    }
-
-    let given = |key: &str| body.get(key).filter(|v| !v.is_null());
-    let (scope, permissions) = match (given("scope"), given("permissions")) {
-        (Some(_), Some(_)) => return bad_request("Send `scope` or `permissions`, not both"),
-        (None, Some(wanted)) => match requested_permissions(wanted) {
-            Ok(map) => ("custom", Some(json!(map).to_string())),
-            Err(message) => return bad_request(&message),
-        },
-        (None, None) => ("read", None),
-        (Some(Value::String(s)), None) if s == "read" || s == "write" => (s.as_str(), None),
-        _ => return bad_request("Scope must be 'read' or 'write'"),
+    let wanted = match wanted(&body) {
+        Ok(wanted) => wanted,
+        Err(message) => return bad_request(&message),
     };
 
     let id = new_id();
     let (token, hash, last_four) = generate_token();
     let now = Utc::now().naive_utc();
-    let expires = (Utc::now() + TimeDelta::days(DEFAULT_EXPIRY_DAYS)).naive_utc();
-
+    let expires = now + TimeDelta::days(wanted.days);
     let inserted = sqlx::query(
-        r#"INSERT INTO "AgentToken" (id, name, "tokenHash", "lastFour", scope, "expiresAt", "createdAt", permissions)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"#,
+        r#"INSERT INTO "AgentToken" (id, name, "tokenHash", "lastFour", scope, "expiresAt", "createdAt", claims, channels)
+           VALUES ($1, $2, $3, $4, 'claims', $5, $6, $7, $8)"#,
     )
     .bind(&id)
-    .bind(name)
+    .bind(&wanted.name)
     .bind(&hash)
     .bind(&last_four)
-    .bind(scope)
     .bind(Stamp(expires))
     .bind(Stamp(now))
-    .bind(&permissions)
+    .bind(json!(wanted.claims).to_string())
+    .bind(json!(wanted.channels).to_string())
     .execute(&state.db)
     .await;
-
-    match inserted {
-        Ok(_) => {
-            let item = format_row((
-                id,
-                name.to_string(),
-                last_four,
-                scope.to_string(),
-                Stamp(now),
-                Stamp(expires),
-                None,
-                None,
-                permissions,
-            ));
-            (
-                StatusCode::OK,
-                Json(json!({ "success": true, "token": token, "item": item })),
-            )
-                .into_response()
+    let item = match inserted {
+        Ok(_) => row_by_id(&state, &id).await,
+        Err(err) => Err(err),
+    };
+    match item {
+        Ok(row) => {
+            auth::audit(&state, &parts, "TOKEN_CREATED", "security", &format!("Created access token {} ({} claims)", wanted.name, wanted.claims.len())).await;
+            (StatusCode::OK, Json(json!({ "success": true, "token": token, "item": format_row(row) }))).into_response()
         }
-        Err(err) => internal_error("/api/admin/codemode/tokens", err.into()),
+        Err(err) => internal_error("/api/admin/tokens", err.into()),
     }
 }
 
-/// `GET /api/admin/codemode/permissions`: what a token can be granted, section by section.
-pub async fn permissions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+/// `GET /api/admin/tokens/claims`: what a token can be granted, section by section.
+pub async fn claims(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(res) = auth::require_session(&state, &headers).await {
         return res;
     }
     let list: Vec<Value> = sections()
         .into_iter()
-        .map(|(name, levels)| {
-            let mut operations: Vec<Value> = CATALOG
+        .map(|(name, entries)| {
+            let claims: Vec<Value> = entries
                 .iter()
-                .filter(|e| e.section == name)
-                .map(|e| json!({ "method": e.method, "path": e.path, "level": e.scope.as_str(), "summary": e.summary, "alsoWrites": also_writes(e) }))
+                .map(|e| {
+                    json!({
+                        "claim": e.claim, "method": e.method, "path": e.path, "summary": e.summary,
+                        "write": e.scope != Scope::Read, "destructive": is_destructive(e), "requires": requires(e),
+                    })
+                })
                 .collect();
-            // `codemode.upload` is not a catalog row, but this is the grant it needs.
-            if name == "Resources" {
-                operations.push(json!({ "method": "POST", "path": "/api/upload", "level": "write", "summary": "Upload a file with codemode.upload (needed for images in any section)", "alsoWrites": [] }));
-            }
-            json!({ "name": name, "levels": levels.iter().map(|l| l.as_str()).collect::<Vec<_>>(), "operations": operations })
+            json!({ "name": name, "claims": claims })
         })
         .collect();
-    (StatusCode::OK, Json(json!({ "success": true, "sections": list }))).into_response()
+    let never: Vec<Value> = OTHER_ROUTES
+        .iter()
+        .filter(|r| r.3 == "session")
+        .map(|r| json!({ "method": r.0, "path": r.1, "summary": r.4 }))
+        .collect();
+    (StatusCode::OK, Json(json!({ "success": true, "sections": list, "never": never }))).into_response()
 }
 
-/// `GET /api/admin/api-reference`: every API route. `spec` holds what agents can be granted, `other` the rest.
+/// `GET /api/admin/api-reference`: every API route. `spec` holds what tokens can be granted, `other` the rest.
 pub async fn api_reference(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(res) = auth::require_session(&state, &headers).await {
         return res;
@@ -331,7 +377,7 @@ pub async fn api_reference(State(state): State<AppState>, headers: HeaderMap) ->
     (StatusCode::OK, Json(json!({ "success": true, "spec": spec, "other": other }))).into_response()
 }
 
-/// `DELETE /api/admin/codemode/tokens/{id}`: revoke an agent token.
+/// `DELETE /api/admin/tokens/{id}`: revoke a token.
 pub async fn revoke_token(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -358,7 +404,7 @@ pub async fn revoke_token(
             Json(json!({ "success": false, "error": "Token not found" })),
         )
             .into_response(),
-        Err(err) => internal_error("/api/admin/codemode/tokens/{id}", err.into()),
+        Err(err) => internal_error("/api/admin/tokens/{id}", err.into()),
     }
 }
 

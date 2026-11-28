@@ -313,7 +313,7 @@ async fn upload_can_target_the_caption_generator_and_nothing_else() {
 }
 
 #[tokio::test]
-async fn a_custom_token_is_created_by_the_admin_and_limited_to_its_grants() {
+async fn a_token_is_created_by_the_admin_and_limited_to_its_claims() {
     let app = test_app().await;
     let now = Utc::now().naive_utc();
     sqlx::query(
@@ -347,31 +347,35 @@ async fn a_custom_token_is_created_by_the_admin_and_limited_to_its_grants() {
         }
     };
 
-    let (status, _) = admin("GET", "/api/admin/codemode/permissions", None, json!({})).await;
+    let (status, _) = admin("GET", "/api/admin/tokens/claims", None, json!({})).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, list) = admin("GET", "/api/admin/codemode/permissions", Some(cookie.clone()), json!({})).await;
+    let (status, list) = admin("GET", "/api/admin/tokens/claims", Some(cookie.clone()), json!({})).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(list["sections"].as_array().unwrap().iter().any(|s| s["name"] == "Analytics" && s["levels"] == json!(["read", "admin"])), "{list}");
+    let analytics = list["sections"].as_array().unwrap().iter().find(|s| s["name"] == "Analytics").unwrap();
+    assert!(analytics["claims"].as_array().unwrap().iter().any(|c| c["claim"] == "analytics.reset" && c["destructive"] == true), "{list}");
+    assert!(list["never"].as_array().unwrap().iter().any(|r| r["path"] == "/api/admin/export"), "{list}");
 
     for bad in [
-        json!({ "name": "x", "permissions": {} }),
-        json!({ "name": "x", "permissions": { "Nope": "read" } }),
-        json!({ "name": "x", "permissions": { "Dashboard": "write" } }),
-        json!({ "name": "x", "permissions": { "Projects": "root" } }),
-        json!({ "name": "x", "permissions": { "Projects": "none" } }),
-        json!({ "name": "x", "scope": "write", "permissions": { "Projects": "read" } }),
-        json!({ "name": "x", "scope": "admin" }),
-        json!({ "name": "x", "scope": "custom" }),
+        json!({ "name": "x" }),
+        json!({ "name": "x", "claims": [] }),
+        json!({ "name": "x", "claims": ["nope.read"] }),
+        json!({ "name": "x", "claims": [5] }),
+        json!({ "name": "x", "claims": ["projects.list"], "channels": [] }),
+        json!({ "name": "x", "claims": ["projects.list"], "channels": ["ftp"] }),
+        json!({ "name": "x", "claims": ["projects.list"], "expiresInDays": 0 }),
+        json!({ "name": "x", "claims": ["projects.list"], "expiresInDays": 366 }),
+        json!({ "name": "x", "claims": ["projects.list"], "scope": "write" }),
+        json!({ "name": "x", "scope": "read" }),
     ] {
-        let (status, body) = admin("POST", "/api/admin/codemode/tokens", Some(cookie.clone()), bad.clone()).await;
+        let (status, body) = admin("POST", "/api/admin/tokens", Some(cookie.clone()), bad.clone()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad} {body}");
     }
 
-    let wanted = json!({ "name": "limited", "permissions": { "Analytics": "admin", "Projects": "read", "Blogs": "none" } });
-    let (status, made) = admin("POST", "/api/admin/codemode/tokens", Some(cookie.clone()), wanted).await;
+    let wanted = json!({ "name": "limited", "claims": ["analytics.reset", "projects.list"], "channels": ["mcp"], "expiresInDays": 7 });
+    let (status, made) = admin("POST", "/api/admin/tokens", Some(cookie.clone()), wanted).await;
     assert_eq!(status, StatusCode::OK, "{made}");
-    assert_eq!(made["item"]["scope"], "custom");
-    assert_eq!(made["item"]["permissions"], json!({ "Analytics": "admin", "Projects": "read" }));
+    assert_eq!(made["item"]["claims"], json!(["analytics.reset", "projects.list"]));
+    assert_eq!(made["item"]["channels"], json!(["mcp"]));
     let auth = format!("Bearer {}", made["token"].as_str().unwrap());
 
     let code = r#"async () => {
@@ -381,7 +385,7 @@ async fn a_custom_token_is_created_by_the_admin_and_limited_to_its_grants() {
             read: await tryIt(() => codemode.request({ method: "GET", path: "/api/projects" })),
             reset: await tryIt(() => codemode.request({ method: "DELETE", path: "/api/admin/analytics" })),
             write: await tryIt(() => codemode.request({ method: "DELETE", path: "/api/projects/x" })),
-            blogs: await tryIt(() => codemode.request({ method: "GET", path: "/api/blogs" })),
+            one: await tryIt(() => codemode.request({ method: "GET", path: "/api/projects/x" })),
             upload: await tryIt(() => codemode.upload(png)),
         };
     }"#;
@@ -390,9 +394,9 @@ async fn a_custom_token_is_created_by_the_admin_and_limited_to_its_grants() {
     let result = &body["result"];
     assert_eq!(result["read"], json!(200), "{body}");
     assert_eq!(result["reset"], json!(200), "{body}");
-    assert!(result["write"].as_str().unwrap().contains("needs write on Projects"), "{body}");
-    assert!(result["blogs"].as_str().unwrap().contains("needs read on Blogs"), "{body}");
-    assert!(result["upload"].as_str().unwrap().contains("needs write on Resources"), "{body}");
+    assert!(result["write"].as_str().unwrap().contains("lacks the claim projects.delete"), "{body}");
+    assert!(result["one"].as_str().unwrap().contains("lacks the claim projects.read"), "{body}");
+    assert!(result["upload"].as_str().unwrap().contains("lacks the claim uploads.create"), "{body}");
 
     let audited: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "AuditLog" WHERE action = 'CODEMODE_WRITE' AND details LIKE '%DELETE /api/admin/analytics%'"#)
         .fetch_one(&app.state.db)
@@ -400,8 +404,8 @@ async fn a_custom_token_is_created_by_the_admin_and_limited_to_its_grants() {
         .unwrap();
     assert_eq!(audited, 1);
 
-    // A row that claims custom grants without any is refused outright.
-    sqlx::query(r#"UPDATE "AgentToken" SET permissions = NULL WHERE name = 'limited'"#).execute(&app.state.db).await.unwrap();
+    // A row that says it has claims and holds none is refused outright.
+    sqlx::query(r#"UPDATE "AgentToken" SET claims = NULL WHERE name = 'limited'"#).execute(&app.state.db).await.unwrap();
     let (status, _) = exec(&app, &auth, "127.0.9.7", code).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

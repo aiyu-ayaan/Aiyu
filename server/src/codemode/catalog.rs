@@ -1,7 +1,7 @@
 //! Code Mode API catalog: allow list of admin routes, path validation, response redactions, and OpenAPI generation.
 
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use crate::{
     codemode::examples::{self, Example},
@@ -35,30 +35,42 @@ impl Scope {
     }
 }
 
-/// What a token may do: the same level in every section (read or write tokens), or a level per section.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Grants {
-    All(Scope),
-    Sections(BTreeMap<String, Scope>),
-}
+/// The claims a token holds: one for each route it may call.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Grants(BTreeSet<String>);
 
 impl Grants {
-    pub fn allows(&self, section: &str, required: Scope) -> bool {
-        match self {
-            Grants::All(level) => level.allows(required),
-            Grants::Sections(map) => map.get(section).is_some_and(|level| level.allows(required)),
-        }
+    pub fn of<I: IntoIterator<Item = S>, S: Into<String>>(claims: I) -> Self {
+        Self(claims.into_iter().map(Into::into).collect())
     }
 
-    /// The row's own section, and write access to every other section it changes.
+    /// Tokens made before claims: every route of a section up to the level `level_of` gives it.
+    pub fn tier(level_of: impl Fn(&str) -> Option<Scope>) -> Self {
+        Self::of(CATALOG.iter().filter(|e| level_of(e.section).is_some_and(|level| level.allows(e.scope))).map(|e| e.claim))
+    }
+
+    pub fn has(&self, claim: &str) -> bool {
+        self.0.contains(claim)
+    }
+
+    /// The claims `entry` needs that are not held.
+    pub fn missing(&self, entry: &CatalogEntry) -> Vec<&'static str> {
+        std::iter::once(entry.claim).chain(requires(entry).iter().copied()).filter(|claim| !self.has(claim)).collect()
+    }
+
     pub fn permits(&self, entry: &CatalogEntry) -> bool {
-        self.allows(entry.section, entry.scope) && also_writes(entry).iter().all(|s| self.allows(s, Scope::Write))
+        self.missing(entry).is_empty()
+    }
+
+    pub fn claims(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(String::as_str)
     }
 }
 
+/// What a `read` or `write` token holds.
 impl From<Scope> for Grants {
     fn from(level: Scope) -> Self {
-        Grants::All(level)
+        Grants::tier(|_| Some(level))
     }
 }
 
@@ -68,26 +80,27 @@ impl From<&Grants> for Grants {
     }
 }
 
-/// Sections a route changes besides its own.
-pub fn also_writes(entry: &CatalogEntry) -> &'static [&'static str] {
-    match entry.path {
-        "/api/github/sync" if entry.method == "POST" => &["Projects"],
-        "/api/admin/seo/fix" => &["Blogs", "Projects", "Apps", "Config"],
+/// Claims a route needs besides its own, because it changes those records too.
+pub fn requires(entry: &CatalogEntry) -> &'static [&'static str] {
+    match entry.claim {
+        "github.sync.run" => &["projects.create", "projects.update"],
+        "seo.fix.run" => &["blogs.update", "projects.update", "apps.update", "config.update"],
         _ => &[],
     }
 }
 
-/// Every section with the levels its routes use, in catalog order.
-pub fn sections() -> Vec<(&'static str, Vec<Scope>)> {
-    let mut out: Vec<(&'static str, Vec<Scope>)> = Vec::new();
+/// Deletes and operational routes: the token screen marks them.
+pub fn is_destructive(entry: &CatalogEntry) -> bool {
+    entry.method == "DELETE" || entry.scope == Scope::Admin
+}
+
+/// The catalog section by section, in catalog order.
+pub fn sections() -> Vec<(&'static str, Vec<&'static CatalogEntry>)> {
+    let mut out: Vec<(&'static str, Vec<&'static CatalogEntry>)> = Vec::new();
     for entry in CATALOG {
-        let at = out.iter().position(|(name, _)| *name == entry.section).unwrap_or_else(|| {
-            out.push((entry.section, Vec::new()));
-            out.len() - 1
-        });
-        if !out[at].1.contains(&entry.scope) {
-            out[at].1.push(entry.scope);
-            out[at].1.sort();
+        match out.iter_mut().find(|(name, _)| *name == entry.section) {
+            Some((_, entries)) => entries.push(entry),
+            None => out.push((entry.section, vec![entry])),
         }
     }
     out
@@ -120,6 +133,8 @@ pub struct Param {
 pub struct CatalogEntry {
     pub method: &'static str,
     pub path: &'static str,
+    /// The permission a token needs for this route. Stored in tokens: never rename one.
+    pub claim: &'static str,
     pub scope: Scope,
     pub section: &'static str,
     /// Admin nav paths from `src/app/components/admin/shell/navConfig.js` covered by this entry.
@@ -232,6 +247,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/version",
+        claim: "dashboard.version.read",
         scope: Scope::Read,
         section: "Dashboard",
         admin_paths: &["/admin"],
@@ -243,6 +259,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/health",
+        claim: "dashboard.health.read",
         scope: Scope::Read,
         section: "Dashboard",
         admin_paths: &["/admin"],
@@ -260,6 +277,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/home",
+        claim: "home.read",
         scope: Scope::Read,
         section: "Home",
         admin_paths: &["/admin/home"],
@@ -272,6 +290,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/about",
+        claim: "about.read",
         scope: Scope::Read,
         section: "About",
         admin_paths: &["/admin/about"],
@@ -284,6 +303,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/projects",
+        claim: "projects.list",
         scope: Scope::Read,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -295,6 +315,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/projects/{id}",
+        claim: "projects.read",
         scope: Scope::Read,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -306,6 +327,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/projects/{id}/links",
+        claim: "projects.links.read",
         scope: Scope::Read,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -318,6 +340,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/deployments",
+        claim: "apps.list",
         scope: Scope::Read,
         section: "Apps",
         admin_paths: &["/admin/apps"],
@@ -329,6 +352,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/deployments/{id}",
+        claim: "apps.read",
         scope: Scope::Read,
         section: "Apps",
         admin_paths: &["/admin/apps"],
@@ -340,6 +364,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/deployments/{id}/links",
+        claim: "apps.links.read",
         scope: Scope::Read,
         section: "Apps",
         admin_paths: &["/admin/apps"],
@@ -352,6 +377,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/legal/apps",
+        claim: "legal.apps.list",
         scope: Scope::Read,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -363,6 +389,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/legal/apps/{id}",
+        claim: "legal.apps.read",
         scope: Scope::Read,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -374,6 +401,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/legal/documents/{id}",
+        claim: "legal.documents.read",
         scope: Scope::Read,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -386,6 +414,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/blogs",
+        claim: "blogs.list",
         scope: Scope::Read,
         section: "Blogs",
         admin_paths: &["/admin/blogs"],
@@ -404,6 +433,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/blogs/{id}",
+        claim: "blogs.read",
         scope: Scope::Read,
         section: "Blogs",
         admin_paths: &["/admin/blogs"],
@@ -416,6 +446,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/gallery",
+        claim: "gallery.list",
         scope: Scope::Read,
         section: "Gallery",
         admin_paths: &["/admin/gallery"],
@@ -428,6 +459,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/ai-page",
+        claim: "ai_hub.page.read",
         scope: Scope::Read,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -439,6 +471,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/ai/layout",
+        claim: "ai_hub.layout.read",
         scope: Scope::Read,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -450,6 +483,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/ai/skills",
+        claim: "ai_hub.skills.read",
         scope: Scope::Read,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -461,6 +495,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/ai/skills/categories",
+        claim: "ai_hub.skill_categories.list",
         scope: Scope::Read,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -472,6 +507,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/ai/recommendations",
+        claim: "ai_hub.recommendations.list",
         scope: Scope::Read,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -483,6 +519,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/ai/credits",
+        claim: "ai_hub.credits.list",
         scope: Scope::Read,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -494,6 +531,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/ai/prompts",
+        claim: "ai_hub.prompts.list",
         scope: Scope::Read,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -506,6 +544,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/resume",
+        claim: "resume.read",
         scope: Scope::Read,
         section: "Resume Studio",
         admin_paths: &["/admin/resume"],
@@ -518,6 +557,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/header",
+        claim: "header.read",
         scope: Scope::Read,
         section: "Header",
         admin_paths: &["/admin/header"],
@@ -530,6 +570,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/socials",
+        claim: "socials.list",
         scope: Scope::Read,
         section: "Footer",
         admin_paths: &["/admin/footer"],
@@ -541,6 +582,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/socials/{id}",
+        claim: "socials.read",
         scope: Scope::Read,
         section: "Footer",
         admin_paths: &["/admin/footer"],
@@ -553,6 +595,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/contact/message",
+        claim: "messages.list",
         scope: Scope::Read,
         section: "Contact",
         admin_paths: &["/admin/contact"],
@@ -570,6 +613,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/themes",
+        claim: "themes.list",
         scope: Scope::Read,
         section: "Themes",
         admin_paths: &["/admin/themes"],
@@ -581,6 +625,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/themes/active",
+        claim: "themes.active.read",
         scope: Scope::Read,
         section: "Themes",
         admin_paths: &["/admin/themes"],
@@ -592,6 +637,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/themes/{id}",
+        claim: "themes.read",
         scope: Scope::Read,
         section: "Themes",
         admin_paths: &["/admin/themes"],
@@ -604,6 +650,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/config",
+        claim: "config.read",
         scope: Scope::Read,
         section: "Config",
         admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings"],
@@ -616,6 +663,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/ads",
+        claim: "ads.read",
         scope: Scope::Read,
         section: "Ads",
         admin_paths: &["/admin/ads"],
@@ -628,6 +676,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/analytics",
+        claim: "analytics.read",
         scope: Scope::Read,
         section: "Analytics",
         admin_paths: &["/admin/analytics"],
@@ -645,6 +694,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/seo/config",
+        claim: "seo.config.read",
         scope: Scope::Read,
         section: "SEO & Crawl",
         admin_paths: &["/admin/seo"],
@@ -656,6 +706,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/seo/audit",
+        claim: "seo.audit.run",
         scope: Scope::Read,
         section: "SEO & Crawl",
         admin_paths: &["/admin/seo"],
@@ -668,6 +719,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/social",
+        claim: "social_metadata.read",
         scope: Scope::Read,
         section: "Social & Metadata",
         admin_paths: &["/admin/social"],
@@ -680,6 +732,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/health/metrics",
+        claim: "health.metrics.read",
         scope: Scope::Read,
         section: "Server Health",
         admin_paths: &["/admin/health"],
@@ -691,6 +744,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/health/uptime",
+        claim: "health.uptime.read",
         scope: Scope::Read,
         section: "Server Health",
         admin_paths: &["/admin/health"],
@@ -702,6 +756,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/health/targets",
+        claim: "health.targets.list",
         scope: Scope::Read,
         section: "Server Health",
         admin_paths: &["/admin/health"],
@@ -714,6 +769,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/github/stats",
+        claim: "github.stats.read",
         scope: Scope::Read,
         section: "GitHub",
         admin_paths: &["/admin/github"],
@@ -725,6 +781,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/github/config",
+        claim: "github.config.read",
         scope: Scope::Read,
         section: "GitHub",
         admin_paths: &["/admin/github"],
@@ -739,6 +796,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/github/sync",
+        claim: "github.sync.preview",
         scope: Scope::Read,
         section: "GitHub",
         admin_paths: &["/admin/github"],
@@ -756,6 +814,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/crons",
+        claim: "crons.list",
         scope: Scope::Read,
         section: "Cron Jobs",
         admin_paths: &["/admin/config/crons"],
@@ -767,6 +826,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/crons/logs",
+        claim: "crons.logs.read",
         scope: Scope::Read,
         section: "Cron Jobs",
         admin_paths: &["/admin/config/crons"],
@@ -783,6 +843,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/crons/timezone",
+        claim: "crons.timezone.read",
         scope: Scope::Read,
         section: "Cron Jobs",
         admin_paths: &["/admin/config/crons"],
@@ -795,6 +856,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/notifications",
+        claim: "notifications.read",
         scope: Scope::Read,
         section: "Notifications",
         admin_paths: &["/admin/config/notification"],
@@ -807,6 +869,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/security/audit",
+        claim: "security.audit.read",
         scope: Scope::Read,
         section: "Security",
         admin_paths: &["/admin/security"],
@@ -823,6 +886,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/security/sessions",
+        claim: "security.sessions.list",
         scope: Scope::Read,
         section: "Security",
         admin_paths: &["/admin/security"],
@@ -835,6 +899,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/gdrive/status",
+        claim: "backups.status.read",
         scope: Scope::Read,
         section: "Database",
         admin_paths: &["/admin/database"],
@@ -846,6 +911,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/gdrive/list",
+        claim: "backups.list",
         scope: Scope::Read,
         section: "Database",
         admin_paths: &["/admin/database"],
@@ -858,6 +924,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/storage",
+        claim: "storage.read",
         scope: Scope::Read,
         section: "Resources",
         admin_paths: &["/admin/resources"],
@@ -869,6 +936,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/storage/migrate",
+        claim: "storage.webp.preview",
         scope: Scope::Read,
         section: "Resources",
         admin_paths: &["/admin/resources"],
@@ -880,6 +948,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/icons",
+        claim: "storage.icons.list",
         scope: Scope::Read,
         section: "Resources",
         admin_paths: &["/admin/resources"],
@@ -892,6 +961,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/ai/config",
+        claim: "ai.config.read",
         scope: Scope::Read,
         section: "AI Core",
         admin_paths: &["/admin/ai"],
@@ -903,6 +973,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/ai/models",
+        claim: "ai.models.list",
         scope: Scope::Read,
         section: "AI Core",
         admin_paths: &["/admin/ai"],
@@ -919,6 +990,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/ai/logs",
+        claim: "ai.logs.read",
         scope: Scope::Read,
         section: "AI Core",
         admin_paths: &["/admin/ai"],
@@ -931,6 +1003,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "GET",
         path: "/api/admin/system-prompt",
+        claim: "system_prompt.read",
         scope: Scope::Read,
         section: "API Reference",
         admin_paths: &["/admin/api-reference"],
@@ -944,6 +1017,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/home",
+        claim: "home.update",
         scope: Scope::Write,
         section: "Home",
         admin_paths: &["/admin/home"],
@@ -955,6 +1029,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/about",
+        claim: "about.update",
         scope: Scope::Write,
         section: "About",
         admin_paths: &["/admin/about"],
@@ -966,6 +1041,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/header",
+        claim: "header.update",
         scope: Scope::Write,
         section: "Header",
         admin_paths: &["/admin/header"],
@@ -978,6 +1054,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/projects",
+        claim: "projects.create",
         scope: Scope::Write,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -989,6 +1066,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/projects/{id}",
+        claim: "projects.update",
         scope: Scope::Write,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -1000,6 +1078,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/projects/{id}",
+        claim: "projects.delete",
         scope: Scope::Write,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -1011,6 +1090,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PATCH",
         path: "/api/projects/reorder",
+        claim: "projects.reorder",
         scope: Scope::Write,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -1022,6 +1102,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/projects/{id}/github",
+        claim: "projects.repository.link",
         scope: Scope::Write,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -1033,6 +1114,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/projects/{id}/github",
+        claim: "projects.repository.unlink",
         scope: Scope::Write,
         section: "Projects",
         admin_paths: &["/admin/projects"],
@@ -1045,6 +1127,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/deployments",
+        claim: "apps.create",
         scope: Scope::Write,
         section: "Apps",
         admin_paths: &["/admin/apps"],
@@ -1056,6 +1139,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/deployments/{id}",
+        claim: "apps.update",
         scope: Scope::Write,
         section: "Apps",
         admin_paths: &["/admin/apps"],
@@ -1067,6 +1151,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/deployments/{id}",
+        claim: "apps.delete",
         scope: Scope::Write,
         section: "Apps",
         admin_paths: &["/admin/apps"],
@@ -1078,6 +1163,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PATCH",
         path: "/api/deployments/reorder",
+        claim: "apps.reorder",
         scope: Scope::Write,
         section: "Apps",
         admin_paths: &["/admin/apps"],
@@ -1090,6 +1176,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/legal/apps",
+        claim: "legal.apps.create",
         scope: Scope::Write,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -1101,6 +1188,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/legal/apps/{id}",
+        claim: "legal.apps.update",
         scope: Scope::Write,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -1112,6 +1200,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/legal/apps/{id}",
+        claim: "legal.apps.delete",
         scope: Scope::Write,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -1123,6 +1212,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/legal/apps/{id}/documents",
+        claim: "legal.documents.create",
         scope: Scope::Write,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -1134,6 +1224,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/legal/documents/{id}",
+        claim: "legal.documents.update",
         scope: Scope::Write,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -1145,6 +1236,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/legal/documents/{id}",
+        claim: "legal.documents.delete",
         scope: Scope::Write,
         section: "Legal",
         admin_paths: &["/admin/legal"],
@@ -1157,6 +1249,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/blogs",
+        claim: "blogs.create",
         scope: Scope::Write,
         section: "Blogs",
         admin_paths: &["/admin/blogs"],
@@ -1168,6 +1261,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/blogs/{id}",
+        claim: "blogs.update",
         scope: Scope::Write,
         section: "Blogs",
         admin_paths: &["/admin/blogs"],
@@ -1179,6 +1273,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/blogs/{id}",
+        claim: "blogs.delete",
         scope: Scope::Write,
         section: "Blogs",
         admin_paths: &["/admin/blogs"],
@@ -1191,6 +1286,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/gallery",
+        claim: "gallery.create",
         scope: Scope::Write,
         section: "Gallery",
         admin_paths: &["/admin/gallery"],
@@ -1202,6 +1298,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/gallery",
+        claim: "gallery.update",
         scope: Scope::Write,
         section: "Gallery",
         admin_paths: &["/admin/gallery"],
@@ -1213,6 +1310,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/gallery",
+        claim: "gallery.delete",
         scope: Scope::Write,
         section: "Gallery",
         admin_paths: &["/admin/gallery"],
@@ -1225,6 +1323,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/ai/layout",
+        claim: "ai_hub.layout.update",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1236,6 +1335,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/ai/skills/categories",
+        claim: "ai_hub.skill_categories.create",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1247,6 +1347,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/ai/skills/categories/{id}",
+        claim: "ai_hub.skill_categories.update",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1258,6 +1359,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/ai/skills/categories/{id}",
+        claim: "ai_hub.skill_categories.delete",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1269,6 +1371,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/ai/skills/items",
+        claim: "ai_hub.skills.create",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1280,6 +1383,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/ai/skills/items/{id}",
+        claim: "ai_hub.skills.update",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1291,6 +1395,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/ai/skills/items/{id}",
+        claim: "ai_hub.skills.delete",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1302,6 +1407,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/ai/recommendations",
+        claim: "ai_hub.recommendations.create",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1313,6 +1419,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/ai/recommendations/{id}",
+        claim: "ai_hub.recommendations.update",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1324,6 +1431,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/ai/recommendations/{id}",
+        claim: "ai_hub.recommendations.delete",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1335,6 +1443,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/ai/credits",
+        claim: "ai_hub.credits.create",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1346,6 +1455,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/ai/credits/{id}",
+        claim: "ai_hub.credits.update",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1357,6 +1467,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/ai/credits/{id}",
+        claim: "ai_hub.credits.delete",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1368,6 +1479,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/ai/prompts",
+        claim: "ai_hub.prompts.create",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1379,6 +1491,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/ai/prompts/{id}",
+        claim: "ai_hub.prompts.update",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1390,6 +1503,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/ai/prompts/{id}",
+        claim: "ai_hub.prompts.delete",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1401,6 +1515,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/ai/seed",
+        claim: "ai_hub.seed",
         scope: Scope::Write,
         section: "AI Hub",
         admin_paths: &["/admin/ai-page"],
@@ -1413,6 +1528,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/admin/resume",
+        claim: "resume.save",
         scope: Scope::Write,
         section: "Resume Studio",
         admin_paths: &["/admin/resume"],
@@ -1424,6 +1540,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/resume/compile",
+        claim: "resume.compile",
         scope: Scope::Write,
         section: "Resume Studio",
         admin_paths: &["/admin/resume"],
@@ -1435,6 +1552,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/resume/publish",
+        claim: "resume.publish",
         scope: Scope::Write,
         section: "Resume Studio",
         admin_paths: &["/admin/resume"],
@@ -1447,6 +1565,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/socials",
+        claim: "socials.create",
         scope: Scope::Write,
         section: "Footer",
         admin_paths: &["/admin/footer"],
@@ -1458,6 +1577,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/socials/{id}",
+        claim: "socials.update",
         scope: Scope::Write,
         section: "Footer",
         admin_paths: &["/admin/footer"],
@@ -1469,6 +1589,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/socials/{id}",
+        claim: "socials.delete",
         scope: Scope::Write,
         section: "Footer",
         admin_paths: &["/admin/footer"],
@@ -1481,6 +1602,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/contact/message",
+        claim: "messages.delete",
         scope: Scope::Write,
         section: "Contact",
         admin_paths: &["/admin/contact"],
@@ -1493,6 +1615,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/themes",
+        claim: "themes.create",
         scope: Scope::Write,
         section: "Themes",
         admin_paths: &["/admin/themes"],
@@ -1504,6 +1627,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/themes/{id}",
+        claim: "themes.update",
         scope: Scope::Write,
         section: "Themes",
         admin_paths: &["/admin/themes"],
@@ -1515,6 +1639,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/themes/{id}",
+        claim: "themes.delete",
         scope: Scope::Write,
         section: "Themes",
         admin_paths: &["/admin/themes"],
@@ -1526,6 +1651,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PATCH",
         path: "/api/themes/active",
+        claim: "themes.activate",
         scope: Scope::Write,
         section: "Themes",
         admin_paths: &["/admin/themes"],
@@ -1538,6 +1664,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/config",
+        claim: "config.update",
         scope: Scope::Write,
         section: "Config",
         admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings"],
@@ -1550,6 +1677,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/admin/ads",
+        claim: "ads.update",
         scope: Scope::Write,
         section: "Ads",
         admin_paths: &["/admin/ads"],
@@ -1562,6 +1690,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/admin/seo/config",
+        claim: "seo.config.update",
         scope: Scope::Write,
         section: "SEO & Crawl",
         admin_paths: &["/admin/seo"],
@@ -1573,6 +1702,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/seo/crawl",
+        claim: "seo.crawl.run",
         scope: Scope::Write,
         section: "SEO & Crawl",
         admin_paths: &["/admin/seo"],
@@ -1584,6 +1714,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/seo/index",
+        claim: "seo.index.submit",
         scope: Scope::Write,
         section: "SEO & Crawl",
         admin_paths: &["/admin/seo"],
@@ -1595,6 +1726,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/seo/fix",
+        claim: "seo.fix.run",
         scope: Scope::Write,
         section: "SEO & Crawl",
         admin_paths: &["/admin/seo"],
@@ -1607,6 +1739,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/admin/social",
+        claim: "social_metadata.update",
         scope: Scope::Write,
         section: "Social & Metadata",
         admin_paths: &["/admin/social"],
@@ -1619,6 +1752,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/health/targets",
+        claim: "health.targets.create",
         scope: Scope::Write,
         section: "Server Health",
         admin_paths: &["/admin/health"],
@@ -1630,6 +1764,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/admin/health/targets",
+        claim: "health.targets.delete",
         scope: Scope::Write,
         section: "Server Health",
         admin_paths: &["/admin/health"],
@@ -1641,6 +1776,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/health/uptime/check",
+        claim: "health.uptime.run",
         scope: Scope::Write,
         section: "Server Health",
         admin_paths: &["/admin/health"],
@@ -1652,6 +1788,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/health/analyze",
+        claim: "health.logs.analyze",
         scope: Scope::Write,
         section: "Server Health",
         admin_paths: &["/admin/health"],
@@ -1664,6 +1801,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "PUT",
         path: "/api/github/config",
+        claim: "github.config.update",
         scope: Scope::Write,
         section: "GitHub",
         admin_paths: &["/admin/github"],
@@ -1675,6 +1813,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/github/sync",
+        claim: "github.sync.run",
         scope: Scope::Write,
         section: "GitHub",
         admin_paths: &["/admin/github"],
@@ -1687,6 +1826,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/crons/timezone",
+        claim: "crons.timezone.update",
         scope: Scope::Write,
         section: "Cron Jobs",
         admin_paths: &["/admin/config/crons"],
@@ -1699,6 +1839,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/gdrive/backup",
+        claim: "backups.create",
         scope: Scope::Write,
         section: "Database",
         admin_paths: &["/admin/database"],
@@ -1714,6 +1855,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/purge-cache",
+        claim: "storage.cache.purge",
         scope: Scope::Write,
         section: "Resources",
         admin_paths: &["/admin/resources"],
@@ -1726,6 +1868,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/ai/text",
+        claim: "ai.text.generate",
         scope: Scope::Write,
         section: "AI Core",
         admin_paths: &["/admin/ai"],
@@ -1737,6 +1880,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/ai/generate",
+        claim: "ai.caption.generate",
         scope: Scope::Write,
         section: "AI Core",
         admin_paths: &["/admin/ai"],
@@ -1745,10 +1889,35 @@ pub const CATALOG: &[CatalogEntry] = &[
         allowed_body_fields: &[],
         redactions: &[],
     },
+    CatalogEntry {
+        method: "POST",
+        path: "/api/upload",
+        claim: "uploads.create",
+        scope: Scope::Write,
+        section: "Resources",
+        admin_paths: &["/admin/resources"],
+        summary: "Upload a file (agents use codemode.upload)",
+        params: &[],
+        allowed_body_fields: &[],
+        redactions: &[],
+    },
+    CatalogEntry {
+        method: "POST",
+        path: "/api/admin/images/upload",
+        claim: "uploads.images.create",
+        scope: Scope::Write,
+        section: "Resources",
+        admin_paths: &["/admin/resources"],
+        summary: "Upload and optimise an image",
+        params: &[],
+        allowed_body_fields: &[],
+        redactions: &[],
+    },
     // ── Admin routes (Scope::Admin): destructive or operational ────────────────────────────────────
     CatalogEntry {
         method: "PUT",
         path: "/api/admin/crons/{id}",
+        claim: "crons.update",
         scope: Scope::Admin,
         section: "Cron Jobs",
         admin_paths: &["/admin/config/crons"],
@@ -1760,6 +1929,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/admin/crons/{id}",
+        claim: "crons.delete",
         scope: Scope::Admin,
         section: "Cron Jobs",
         admin_paths: &["/admin/config/crons"],
@@ -1771,6 +1941,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/crons/{id}/run",
+        claim: "crons.run",
         scope: Scope::Admin,
         section: "Cron Jobs",
         admin_paths: &["/admin/config/crons"],
@@ -1782,6 +1953,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/notifications/test",
+        claim: "notifications.test",
         scope: Scope::Admin,
         section: "Notifications",
         admin_paths: &["/admin/config/notification"],
@@ -1793,6 +1965,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/admin/storage/unreferenced",
+        claim: "storage.unreferenced.delete",
         scope: Scope::Admin,
         section: "Resources",
         admin_paths: &["/admin/resources"],
@@ -1804,6 +1977,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/storage/migrate",
+        claim: "storage.webp.convert",
         scope: Scope::Admin,
         section: "Resources",
         admin_paths: &["/admin/resources"],
@@ -1815,6 +1989,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/migrate-gallery",
+        claim: "storage.thumbnails.create",
         scope: Scope::Admin,
         section: "Resources",
         admin_paths: &["/admin/resources"],
@@ -1829,6 +2004,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "POST",
         path: "/api/admin/security/sessions/{id}/revoke",
+        claim: "security.sessions.revoke",
         scope: Scope::Admin,
         section: "Security",
         admin_paths: &["/admin/security"],
@@ -1840,6 +2016,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         method: "DELETE",
         path: "/api/admin/analytics",
+        claim: "analytics.reset",
         scope: Scope::Admin,
         section: "Analytics",
         admin_paths: &["/admin/analytics"],
@@ -1859,14 +2036,13 @@ pub const OTHER_ROUTES: &[(&str, &str, &str, &str, &str)] = &[
     ("GET", "/api/auth/github", "Sign-in", "public", "Start sign-in with GitHub"),
     ("GET", "/api/auth/github/callback", "Sign-in", "public", "Finish sign-in with GitHub"),
     ("GET", "/api/admin/api-reference", "API Reference", "session", "This list of every API route"),
-    ("GET", "/api/admin/blogs/token", "API Reference", "session", "Blog API token status"),
-    ("POST", "/api/admin/blogs/token", "API Reference", "session", "Create or replace the blog API token"),
-    ("DELETE", "/api/admin/blogs/token", "API Reference", "session", "Revoke the blog API token"),
-    ("ANY", "/api/mcp", "MCP", "agent token", "Model Context Protocol server with the search and execute tools"),
-    ("GET", "/api/admin/codemode/tokens", "MCP", "session", "List agent tokens"),
-    ("POST", "/api/admin/codemode/tokens", "MCP", "session", "Create an agent token"),
-    ("DELETE", "/api/admin/codemode/tokens/{id}", "MCP", "session", "Revoke an agent token"),
-    ("GET", "/api/admin/codemode/permissions", "MCP", "session", "Sections and levels a token can be granted"),
+    ("GET", "/api/admin/blogs/token", "API Reference", "session", "Legacy blog token status"),
+    ("DELETE", "/api/admin/blogs/token", "API Reference", "session", "Revoke the legacy blog token"),
+    ("ANY", "/api/mcp", "Access tokens", "access token", "Model Context Protocol server with the search and execute tools"),
+    ("GET", "/api/admin/tokens", "Access tokens", "session", "List access tokens"),
+    ("POST", "/api/admin/tokens", "Access tokens", "session", "Create an access token"),
+    ("DELETE", "/api/admin/tokens/{id}", "Access tokens", "session", "Revoke an access token"),
+    ("GET", "/api/admin/tokens/claims", "Access tokens", "session", "The claims a token can be granted"),
     ("POST", "/api/config", "Config", "session", "Same as PUT /api/config"),
     ("POST", "/api/contact/message", "Contact", "public", "Send a message from the contact form"),
     ("POST", "/api/analytics/track", "Analytics", "public", "Record a visit or click"),
@@ -1889,8 +2065,6 @@ pub const OTHER_ROUTES: &[(&str, &str, &str, &str, &str)] = &[
     ("POST", "/api/admin/gdrive/restore", "Database", "session", "Restore a backup from Drive"),
     ("POST", "/api/admin/gdrive/delete", "Database", "session", "Delete a backup on Drive"),
     ("POST", "/api/admin/gdrive/disconnect", "Database", "session", "Disconnect Google Drive"),
-    ("POST", "/api/upload", "Resources", "session", "Upload a file (agents use codemode.upload with write on Resources)"),
-    ("POST", "/api/admin/images/upload", "Resources", "session or blog token", "Upload and optimise an image"),
     ("GET", "/api/uploads/{filename}", "Resources", "public", "Serve an uploaded file"),
     ("GET", "/api/resume", "Public site", "public", "The published resume"),
     ("GET", "/api/favicon", "Public site", "public", "The site icon"),
@@ -2095,8 +2269,9 @@ pub fn openapi_document(grants: impl Into<Grants>) -> Value {
         op.insert("summary".into(), json!(entry.summary));
         op.insert("tags".into(), json!([entry.section]));
         op.insert("x-scope".into(), json!(entry.scope.as_str()));
-        if !also_writes(entry).is_empty() {
-            op.insert("x-also-writes".into(), json!(also_writes(entry)));
+        op.insert("x-claim".into(), json!(entry.claim));
+        if !requires(entry).is_empty() {
+            op.insert("x-requires".into(), json!(requires(entry)));
         }
 
         if !entry.params.is_empty() {
@@ -2174,14 +2349,13 @@ pub fn openapi_document(grants: impl Into<Grants>) -> Value {
         },
         "paths": Value::Object(paths),
     });
-    let uploads = grants.allows("Resources", Scope::Write);
-    if uploads || grants.allows("AI Core", Scope::Write) {
+    if grants.has("uploads.create") || grants.has("ai.caption.generate") {
         if let Some(obj) = doc.as_object_mut() {
             obj.insert(
                 "x-codemode-upload".into(),
                 json!({
                     "helper": "codemode.upload({ name, type, base64, to?, prompt? })",
-                    "target": "POST /api/upload (needs write on Resources), or to: /api/admin/ai/generate (write on AI Core)",
+                    "target": "POST /api/upload (claim uploads.create), or to: /api/admin/ai/generate (claim ai.caption.generate)",
                     "scope": "write",
                     "description": "Uploads a base64-encoded image as multipart/form-data to /api/upload and returns { status, data }."
                 }),

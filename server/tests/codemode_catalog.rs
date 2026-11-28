@@ -8,7 +8,7 @@
 
 use aiyu_server::{
     AppState,
-    codemode::catalog::{CATALOG, Grants, OTHER_ROUTES, Scope, apply_redactions, match_entry, openapi_document, validate_path},
+    codemode::catalog::{CATALOG, Grants, OTHER_ROUTES, Scope, apply_redactions, match_entry, openapi_document, requires, validate_path},
     config::{Config, parse_trusted},
     db::{self, Stamp},
     router,
@@ -331,9 +331,10 @@ fn no_never_route_or_codemode_route_appears_in_catalog() {
         ("POST", "/api/codemode/search"),
         ("POST", "/api/codemode/execute"),
         ("GET", "/api/codemode/tokens"),
-        ("GET", "/api/admin/codemode/tokens"),
-        ("POST", "/api/admin/codemode/tokens"),
-        ("GET", "/api/admin/codemode/permissions"),
+        ("GET", "/api/admin/tokens"),
+        ("POST", "/api/admin/tokens"),
+        ("DELETE", "/api/admin/tokens/1"),
+        ("GET", "/api/admin/tokens/claims"),
         // Auth
         ("POST", "/api/auth/login"),
         ("POST", "/api/auth/logout"),
@@ -602,27 +603,61 @@ fn read_and_write_tokens_never_reach_admin_routes() {
     for entry in admin {
         let path = entry.path.replace("{id}", "x");
         assert!(match_entry(entry.method, &path, Scope::Write).is_none(), "{} {path}", entry.method);
-        let only = Grants::Sections([(entry.section.to_string(), Scope::Admin)].into());
-        assert!(match_entry(entry.method, &path, &only).is_some(), "{} {path}", entry.method);
+        assert!(match_entry(entry.method, &path, Grants::of([entry.claim])).is_some(), "{} {path}", entry.method);
     }
 }
 
+/// Tokens store claim names: a new route needs its own, and an existing name must never change.
 #[test]
-fn a_section_grant_reaches_that_section_only() {
-    let grants = Grants::Sections([("Projects".to_string(), Scope::Write), ("Blogs".to_string(), Scope::Read), ("GitHub".to_string(), Scope::Write)].into());
+fn every_route_has_its_own_claim_and_released_names_stay() {
+    let shape = Regex::new(r"^[a-z_]+(\.[a-z_]+)+$").unwrap();
+    let mut seen = BTreeSet::new();
+    for entry in CATALOG {
+        assert!(shape.is_match(entry.claim), "{}", entry.claim);
+        assert!(seen.insert(entry.claim), "claim used twice: {}", entry.claim);
+        for needed in requires(entry) {
+            assert!(CATALOG.iter().any(|e| e.claim == *needed), "{} requires unknown {needed}", entry.claim);
+        }
+    }
+    let listed: Vec<String> = CATALOG.iter().map(|e| format!("{} {} {}", e.claim, e.method, e.path)).collect::<BTreeSet<_>>().into_iter().collect();
+    let recorded = include_str!("fixtures/claims.txt");
+    assert_eq!(listed.join("\n"), recorded.trim_end(), "update tests/fixtures/claims.txt only to ADD claims or move a route");
+}
+
+#[test]
+fn a_claim_opens_its_route_only() {
+    for entry in CATALOG {
+        let only = Grants::of(std::iter::once(entry.claim).chain(requires(entry).iter().copied()));
+        let open: Vec<&str> = CATALOG.iter().filter(|e| only.permits(e) && requires(e).is_empty()).map(|e| e.claim).collect();
+        assert!(open.iter().all(|c| *c == entry.claim || requires(entry).contains(c)), "{} also opens {open:?}", entry.claim);
+    }
+    let grants = Grants::of(["projects.update", "blogs.list", "github.sync.run"]);
     assert!(match_entry("PUT", "/api/projects/1", &grants).is_some());
+    assert!(match_entry("DELETE", "/api/projects/1", &grants).is_none());
+    assert!(match_entry("POST", "/api/projects", &grants).is_none());
     assert!(match_entry("GET", "/api/blogs", &grants).is_some());
-    assert!(match_entry("POST", "/api/blogs", &grants).is_none());
-    assert!(match_entry("GET", "/api/gallery", &grants).is_none());
-    assert!(match_entry("PUT", "/api/config", &grants).is_none());
-    // A sync writes projects, so it needs both sections.
-    assert!(match_entry("POST", "/api/github/sync", &grants).is_some());
-    let github_only = Grants::Sections([("GitHub".to_string(), Scope::Write)].into());
-    assert!(match_entry("POST", "/api/github/sync", &github_only).is_none());
+    // A sync creates and updates projects, so its own claim is not enough.
+    assert!(match_entry("POST", "/api/github/sync", &grants).is_none());
+    let with_projects = Grants::of(["github.sync.run", "projects.create", "projects.update"]);
+    assert!(match_entry("POST", "/api/github/sync", &with_projects).is_some());
 
     let spec = openapi_document(&grants);
     assert!(spec["paths"]["/api/gallery"].is_null() && spec["paths"]["/api/blogs"]["post"].is_null());
+    assert_eq!(spec["paths"]["/api/blogs"]["get"]["x-claim"], "blogs.list");
     assert!(spec.get("x-codemode-upload").is_none());
+}
+
+#[test]
+fn older_section_tokens_keep_their_reach() {
+    let grants = Grants::tier(|section| match section {
+        "Projects" => Some(Scope::Write),
+        "Blogs" => Some(Scope::Read),
+        _ => None,
+    });
+    assert!(match_entry("DELETE", "/api/projects/1", &grants).is_some());
+    assert!(match_entry("GET", "/api/blogs/1", &grants).is_some());
+    assert!(match_entry("POST", "/api/blogs", &grants).is_none());
+    assert!(match_entry("GET", "/api/gallery", &grants).is_none());
 }
 
 #[test]

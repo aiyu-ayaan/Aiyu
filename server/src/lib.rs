@@ -180,7 +180,7 @@ fn limited_api(state: &AppState) -> Router<AppState> {
         .route("/api/admin/social", put(settings::put_social))
         .route("/api/admin/seo/config", put(settings::put_seo_config))
         .route("/api/admin/notifications", put(settings::put_notifications))
-        .route("/api/admin/blogs/token", post(settings::create_blog_token).delete(settings::delete_blog_token))
+        .route("/api/admin/blogs/token", delete(settings::delete_blog_token))
         .route("/api/admin/crons/timezone", post(settings::save_timezone))
         .route("/api/admin/health/targets", post(settings::create_target).delete(settings::delete_target))
         .route("/api/admin/security/sessions/{id}/revoke", post(admin_security::revoke))
@@ -217,8 +217,8 @@ fn limited_api(state: &AppState) -> Router<AppState> {
         .route("/api/admin/seo/fix", post(seo_admin::fix))
         // A backup can be hundreds of megabytes; the handler streams it to disk and enforces its own limit.
         .route("/api/admin/import", post(restore::import).layer(DefaultBodyLimit::disable()))
-        .route("/api/admin/codemode/tokens", post(codemode::token::create_token))
-        .route("/api/admin/codemode/tokens/{id}", delete(codemode::token::revoke_token))
+        .route("/api/admin/tokens", post(codemode::token::create_token))
+        .route("/api/admin/tokens/{id}", delete(codemode::token::revoke_token))
         .route("/api/mcp", any(codemode::mcp::endpoint))
         .route_layer(axum::middleware::from_fn_with_state(state.clone(), limit::api))
 }
@@ -321,8 +321,8 @@ pub(crate) fn inner_router(state: AppState) -> Router {
         .route("/api/admin/ai/config", get(ai_core::config))
         .route("/api/admin/ai/models", get(ai_core::models))
         .route("/api/admin/system-prompt", get(misc::system_prompt))
-        .route("/api/admin/codemode/tokens", get(codemode::token::list_tokens))
-        .route("/api/admin/codemode/permissions", get(codemode::token::permissions))
+        .route("/api/admin/tokens", get(codemode::token::list_tokens))
+        .route("/api/admin/tokens/claims", get(codemode::token::claims))
         .route("/api/admin/api-reference", get(codemode::token::api_reference))
         .route("/api/uploads/{filename}", get(uploads::serve))
         // Reads.

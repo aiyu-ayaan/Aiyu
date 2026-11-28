@@ -63,7 +63,7 @@ async fn writes_refuse_anonymous_callers() {
         ("POST", "/api/ai/prompts"), ("DELETE", "/api/ai/prompts/x"), ("POST", "/api/ai/seed"),
         ("GET", "/api/admin/ads"), ("PUT", "/api/admin/ads"), ("GET", "/api/admin/social"), ("PUT", "/api/admin/social"),
         ("GET", "/api/admin/seo/config"), ("PUT", "/api/admin/seo/config"), ("GET", "/api/admin/notifications"),
-        ("PUT", "/api/admin/notifications"), ("GET", "/api/admin/blogs/token"), ("POST", "/api/admin/blogs/token"),
+        ("PUT", "/api/admin/notifications"), ("GET", "/api/admin/blogs/token"),
         ("DELETE", "/api/admin/blogs/token"),
         ("GET", "/api/admin/crons/timezone"), ("POST", "/api/admin/crons/timezone"),
         ("GET", "/api/admin/health/targets"), ("POST", "/api/admin/health/targets"), ("DELETE", "/api/admin/health/targets?id=x"),

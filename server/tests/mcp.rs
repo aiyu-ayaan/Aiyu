@@ -162,7 +162,7 @@ async fn tools_run_with_the_tokens_grants() {
     assert_eq!((stored, audited), (1, 1));
 
     for (code, why) in [
-        (r#"async () => codemode.request({ method: "PUT", path: "/api/home", body: { name: "x" } })"#, "needs write on Home"),
+        (r#"async () => codemode.request({ method: "PUT", path: "/api/home", body: { name: "x" } })"#, "lacks the claim home.update"),
         (r#"async () => codemode.request({ method: "POST", path: "/api/mcp" })"#, "cannot target /api/mcp"),
         ("   ", "non-empty"),
     ] {
