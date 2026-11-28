@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 use super::{
-    CallerContext, authorize_route, catalog::apply_redactions, check_body, check_query, examples::FORMS, forward,
+    CallerContext, authorize_route, catalog::{apply_redactions, is_public}, check_body, check_query, examples::FORMS, forward,
     token::{Channel, has_access_token, verify_agent_token},
 };
 use crate::{AppState, limit};
@@ -33,6 +33,12 @@ pub async fn gateway(State(state): State<AppState>, req: Request, next: Next) ->
     let path = req.uri().path();
     // `/api/mcp` authenticates its own requests.
     if !path.starts_with("/api/") || path == "/api/mcp" || !has_access_token(req.headers()) {
+        return next.run(req).await;
+    }
+    // A route open to anyone stays open to a client that sends its token everywhere: the token is dropped.
+    if is_public(req.method().as_str(), path) {
+        let mut req = req;
+        req.headers_mut().remove(header::AUTHORIZATION);
         return next.run(req).await;
     }
     serve(state, req).await.unwrap_or_else(|refused| refused)

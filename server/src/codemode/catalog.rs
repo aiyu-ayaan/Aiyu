@@ -2115,6 +2115,12 @@ pub fn validate_path(path: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Whether anyone may call this route without signing in.
+pub fn is_public(method: &str, path: &str) -> bool {
+    let method = if method == "HEAD" { "GET" } else { method };
+    OTHER_ROUTES.iter().any(|r| r.3 == "public" && r.0 == method && pattern_matches(r.1, path))
+}
+
 fn pattern_matches(pattern: &str, path: &str) -> bool {
     let mut pat_segs = pattern.split('/');
     let mut path_segs = path.split('/');

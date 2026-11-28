@@ -404,6 +404,14 @@ async fn a_token_is_created_by_the_admin_and_limited_to_its_claims() {
         .unwrap();
     assert_eq!(audited, 1);
 
+    let id = made["item"]["id"].as_str().unwrap().to_string();
+    let uri: &'static str = Box::leak(format!("/api/admin/tokens/{id}").into_boxed_str());
+    let (status, _) = admin("DELETE", uri, Some(cookie.clone()), json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let events: Vec<String> = sqlx::query_scalar(r#"SELECT action FROM "AuditLog" WHERE action LIKE 'TOKEN_%' ORDER BY action"#).fetch_all(&app.state.db).await.unwrap();
+    assert_eq!(events, ["TOKEN_CREATED", "TOKEN_REVOKED"]);
+    sqlx::query(r#"UPDATE "AgentToken" SET "revokedAt" = NULL"#).execute(&app.state.db).await.unwrap();
+
     // A row that says it has claims and holds none is refused outright.
     sqlx::query(r#"UPDATE "AgentToken" SET claims = NULL WHERE name = 'limited'"#).execute(&app.state.db).await.unwrap();
     let (status, _) = exec(&app, &auth, "127.0.9.7", code).await;

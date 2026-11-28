@@ -378,12 +378,9 @@ pub async fn api_reference(State(state): State<AppState>, headers: HeaderMap) ->
 }
 
 /// `DELETE /api/admin/tokens/{id}`: revoke a token.
-pub async fn revoke_token(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(res) = auth::require_session(&state, &headers).await {
+pub async fn revoke_token(State(state): State<AppState>, Path(id): Path<String>, req: Request) -> Response {
+    let (parts, _) = req.into_parts();
+    if let Err(res) = auth::require_session(&state, &parts.headers).await {
         return res;
     }
     let now = Stamp(Utc::now().naive_utc());
@@ -397,6 +394,8 @@ pub async fn revoke_token(
 
     match updated {
         Ok(res) if res.rows_affected() > 0 => {
+            let name = row_by_id(&state, &id).await.map(|row| row.name).unwrap_or_default();
+            auth::audit(&state, &parts, "TOKEN_REVOKED", "security", &format!("Revoked access token {name}")).await;
             (StatusCode::OK, Json(json!({ "success": true }))).into_response()
         }
         Ok(_) => (

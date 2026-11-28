@@ -139,8 +139,8 @@ async fn routes_outside_the_catalog_refuse_every_token() {
     let app = test_app().await;
     let every: Vec<&str> = CATALOG.iter().map(|e| e.claim).collect();
     let auth = api_token(&app, &every).await;
-    for (i, (method, path, ..)) in OTHER_ROUTES.iter().enumerate() {
-        if *path == "/api/mcp" {
+    for (i, (method, path, _, access, _)) in OTHER_ROUTES.iter().enumerate() {
+        if *path == "/api/mcp" || *access == "public" {
             continue;
         }
         let concrete = path.replace("{id}", "x").replace("{filename}", "a.webp");
@@ -243,4 +243,17 @@ async fn the_legacy_blog_token_still_publishes() {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let (status, _) = send(&app, &format!("Bearer {blog}"), "DELETE", "/api/projects/p1", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// A client that sends its token everywhere can still fetch what anyone can.
+#[tokio::test]
+async fn public_routes_answer_a_token_as_they_answer_anyone() {
+    let app = test_app().await;
+    let auth = api_token(&app, &["projects.list"]).await;
+    for (i, uri) in ["/api/uploads/missing.webp", "/api/favicon", "/api/global-search?q=a"].into_iter().enumerate() {
+        let (with, _) = call(&app, &auth, "GET", uri, "application/json", String::new(), i as u8).await;
+        let (without, _) = call(&app, "none", "GET", uri, "application/json", String::new(), 50 + i as u8).await;
+        assert_eq!(with, without, "{uri}");
+        assert_ne!(with, StatusCode::FORBIDDEN, "{uri}");
+    }
 }
