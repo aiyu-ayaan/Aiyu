@@ -27,6 +27,16 @@ static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 const PING_TIMEOUT: Duration = Duration::from_secs(8);
 const HISTORY: usize = 20;
 
+/// The uptime client. It follows a redirect only within the saved host: another host could be any address, private
+/// ones included, and a token that may add targets would be reading them.
+static PINGER: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    let redirects = reqwest::redirect::Policy::custom(|attempt| {
+        let same = attempt.previous().first().is_some_and(|first| first.host_str() == attempt.url().host_str());
+        if same && attempt.previous().len() <= 5 { attempt.follow() } else { attempt.stop() }
+    });
+    reqwest::Client::builder().user_agent("Portfolio-App").redirect(redirects).build().expect("static client settings")
+});
+
 /// Called at startup, so the process uptime counts from there.
 pub fn start_clock() {
     LazyLock::force(&STARTED);
@@ -201,7 +211,7 @@ fn state_of(status: u16) -> &'static str {
 /// `runUptimeChecks`: ping every target and record the results.
 pub async fn run_checks(state: &AppState) -> anyhow::Result<Vec<Value>> {
     let targets = targets(state).await?;
-    let pings = join_all(targets.iter().map(|t| ping(&state.http, &t.url))).await;
+    let pings = join_all(targets.iter().map(|t| ping(&PINGER, &t.url))).await;
     let mut results = Vec::new();
     for (t, p) in targets.iter().zip(pings) {
         sqlx::query(r#"INSERT INTO "UptimeCheck" (id, target, label, source, status, "statusCode", "latencyMs", error, "checkedAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#)

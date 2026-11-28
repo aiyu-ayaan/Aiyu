@@ -23,7 +23,19 @@ use chrono::{TimeDelta, Utc};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{net::SocketAddr, path::PathBuf, time::Duration};
+use std::{
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
 use tower::ServiceExt;
 
 struct TestApp {
@@ -256,4 +268,83 @@ async fn public_routes_answer_a_token_as_they_answer_anyone() {
         assert_eq!(with, without, "{uri}");
         assert_ne!(with, StatusCode::FORBIDDEN, "{uri}");
     }
+}
+
+/// A local HTTP server: `/away` redirects to another host name, `/same` to a path of its own, the rest answers 200.
+async fn web_server(elsewhere: u16) -> (u16, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let seen = hits.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            seen.fetch_add(1, Ordering::SeqCst);
+            let mut buffer = [0u8; 4096];
+            let read = socket.read(&mut buffer).await.unwrap_or(0);
+            let request = String::from_utf8_lossy(&buffer[..read]);
+            let location = match request.split_whitespace().nth(1) {
+                Some("/away") => Some(format!("http://localhost:{elsewhere}/")),
+                Some("/same") => Some("/ok".to_string()),
+                _ => None,
+            };
+            let head = location.map_or_else(|| "200 OK".to_string(), |to| format!("302 Found\r\nLocation: {to}"));
+            let _ = socket.write_all(format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await;
+        }
+    });
+    (port, hits)
+}
+
+/// A target as the admin saves it: private addresses included.
+async fn admin_target(app: &TestApp, id: &str, url: &str) {
+    let row = json!({ "id": id, "label": id, "url": url, "enabled": true });
+    db::insert_row(&app.state.db, "UptimeTarget", row.as_object().unwrap()).await.unwrap();
+}
+
+#[tokio::test]
+async fn tokens_cannot_point_the_server_at_private_addresses() {
+    let app = test_app().await;
+    let claims = ["health.targets.create", "apps.create", "apps.update"];
+    let auth = api_token(&app, &claims).await;
+    let app_body = |url: &str| json!({ "name": "N", "appType": "Web", "hostingProvider": "VPS", "description": "d", "hostedUrl": url });
+    for url in ["http://127.0.0.1:9/", " http://localhost:9/ ", "http://169.254.169.254/latest", "http://[::1]/", "10.0.0.1"] {
+        let (status, body) = send(&app, &auth, "POST", "/api/admin/health/targets", Some(json!({ "label": "x", "url": url }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");
+        let (status, body) = send(&app, &auth, "POST", "/api/deployments", Some(app_body(url))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");
+        let (status, body) = send(&app, &auth, "PUT", "/api/deployments/x", Some(json!({ "hostedUrl": url }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");
+    }
+    // Only a string is an address: the handler would turn anything else into one.
+    let (status, body) = send(&app, &auth, "POST", "/api/admin/health/targets", Some(json!({ "url": ["http://127.0.0.1/"] }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let mcp = token(&app, "claims", Some(json!(claims)), Some(json!(["mcp"]))).await;
+    let (_, body) = common::run_tool(&app.router, "10.2.3.3", &[("authorization", &mcp)], "execute",
+        r#"async () => { try { await codemode.request({ method: "POST", path: "/api/admin/health/targets", body: { url: "http://127.0.0.1/" } }); return "sent" } catch (e) { return e.message } }"#).await;
+    assert!(body["result"].as_str().unwrap().contains("public"), "{body}");
+    assert_eq!(count(&app, r#"SELECT count(*) FROM "UptimeTarget""#).await, 0);
+    assert_eq!(count(&app, r#"SELECT count(*) FROM "Deployment""#).await, 0);
+
+    let (status, body) = send(&app, &auth, "POST", "/api/admin/health/targets", Some(json!({ "url": "http://93.184.216.34/" }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = send(&app, &auth, "POST", "/api/deployments", Some(app_body(""))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+#[tokio::test]
+async fn uptime_checks_follow_redirects_only_within_a_host() {
+    let app = test_app().await;
+    let (other, other_hits) = web_server(0).await;
+    let (port, _) = web_server(other).await;
+    admin_target(&app, "away", &format!("http://127.0.0.1:{port}/away")).await;
+    admin_target(&app, "same", &format!("http://127.0.0.1:{port}/same")).await;
+    let auth = api_token(&app, &["health.uptime.run"]).await;
+    let (status, body) = send(&app, &auth, "POST", "/api/admin/health/uptime/check", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let code = async |label: &str| {
+        count(&app, &format!(r#"SELECT "statusCode" FROM "UptimeCheck" WHERE label = '{label}'"#)).await
+    };
+    assert_eq!((code("away").await, code("same").await), (302, 200), "{body}");
+    assert_eq!(other_hits.load(Ordering::SeqCst), 0);
 }

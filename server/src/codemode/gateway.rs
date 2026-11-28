@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 use super::{
-    CallerContext, authorize_route, catalog::{apply_redactions, is_public}, check_body, check_query, examples::FORMS, forward,
+    CallerContext, authorize_route, catalog::{apply_redactions, is_public}, check_body, check_query, check_urls, examples::FORMS, forward,
     token::{Channel, has_access_token, verify_agent_token},
 };
 use crate::{AppState, limit};
@@ -80,6 +80,7 @@ async fn serve(state: AppState, req: Request) -> Result<Response, Response> {
         } else {
             let value: Value = serde_json::from_slice(&bytes).map_err(|_| refuse(StatusCode::BAD_REQUEST, "Invalid JSON body"))?;
             check_body(entry, &value).map_err(|why| refuse(StatusCode::BAD_REQUEST, why))?;
+            check_urls(entry, &value).await.map_err(|why| refuse(StatusCode::BAD_REQUEST, why))?;
             // Written out again, so the handler reads exactly what was checked (a repeated key, for one).
             (Some(HeaderValue::from_static("application/json")), Body::from(value.to_string()))
         }

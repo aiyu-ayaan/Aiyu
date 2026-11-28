@@ -64,6 +64,19 @@ pub fn allowed(url: &reqwest::Url) -> bool {
         }
 }
 
+/// Whether `address` is an http(s) URL that leads only to public hosts right now.
+pub async fn public_address(address: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(address) else { return false };
+    if !allowed(&url) {
+        return false;
+    }
+    let Some(url::Host::Domain(name)) = url.host() else { return true };
+    tokio::net::lookup_host((name, 0)).await.is_ok_and(|found| {
+        let found: Vec<_> = found.collect();
+        !found.is_empty() && found.iter().all(|a| is_public(a.ip()))
+    })
+}
+
 /// The client for user-supplied URLs. No proxy: a proxy would resolve the names itself.
 pub static PUBLIC_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
     let redirects = reqwest::redirect::Policy::custom(|attempt| {
