@@ -385,20 +385,26 @@ pub async fn revoke_token(State(state): State<AppState>, Path(id): Path<String>,
     }
     let now = Stamp(Utc::now().naive_utc());
     let updated = sqlx::query(
-        r#"UPDATE "AgentToken" SET "revokedAt" = COALESCE("revokedAt", $1) WHERE id = $2"#,
+        r#"UPDATE "AgentToken" SET "revokedAt" = $1 WHERE id = $2 AND "revokedAt" IS NULL"#,
     )
     .bind(now)
     .bind(&id)
     .execute(&state.db)
     .await;
 
-    match updated {
-        Ok(res) if res.rows_affected() > 0 => {
-            let name = row_by_id(&state, &id).await.map(|row| row.name).unwrap_or_default();
-            auth::audit(&state, &parts, "TOKEN_REVOKED", "security", &format!("Revoked access token {name}")).await;
+    let revoked = match updated {
+        Ok(done) => done.rows_affected() > 0,
+        Err(err) => return internal_error("/api/admin/tokens/{id}", err.into()),
+    };
+    match row_by_id(&state, &id).await {
+        Ok(row) => {
+            // Revoking twice is fine, and recorded once.
+            if revoked {
+                auth::audit(&state, &parts, "TOKEN_REVOKED", "security", &format!("Revoked access token {}", row.name)).await;
+            }
             (StatusCode::OK, Json(json!({ "success": true }))).into_response()
         }
-        Ok(_) => (
+        Err(sqlx::Error::RowNotFound) => (
             StatusCode::NOT_FOUND,
             Json(json!({ "success": false, "error": "Token not found" })),
         )
