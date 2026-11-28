@@ -234,6 +234,8 @@ fn resolve_names(requested: &[Value], username: &str) -> (Vec<String>, Vec<Strin
 }
 
 struct Selection {
+    /// The configured account.
+    owner: String,
     names: Vec<String>,
     rejected: Vec<String>,
     token: Option<String>,
@@ -260,7 +262,7 @@ async fn selection(state: &AppState, requested: &[Value]) -> anyhow::Result<Resu
     // The dashboard's hidden list governs sync too.
     let hidden = github_sync::hidden(&config);
     names.retain(|n| !n.split('/').nth(1).is_some_and(|r| hidden.contains(&r.to_lowercase())));
-    Ok(Ok(Selection { names, rejected, token: github_sync::token(state).await? }))
+    Ok(Ok(Selection { owner: js_string(&config["username"]), names, rejected, token: github_sync::token(state).await? }))
 }
 
 fn sync_failed(err: anyhow::Error) -> Response {
@@ -378,6 +380,14 @@ pub async fn link_repo(State(state): State<AppState>, Path(id): Path<String>, re
             Err(err) => return Ok(failure(StatusCode::BAD_GATEWAY, &err.message)),
         };
         let full_name = found["full_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(name).to_string();
+        // GitHub forwards renamed and transferred repositories: judge the name it answers with.
+        if resolve_names(&[full_name.as_str().into()], &selected.owner).0.is_empty() {
+            return Ok(failure(StatusCode::BAD_REQUEST, "That repository now belongs to another account"));
+        }
+        let owner = github_sync::linked_project(&state, &full_name).await?;
+        if !owner.is_null() && owner["_id"] != project["_id"] {
+            return Ok(failure(StatusCode::CONFLICT, "Repository is already linked to another project"));
+        }
         let patch = json!({ "source": "github", "repoFullName": full_name, "pinnedFields": github_sync::adopted_pins(&project) });
         write::update(&state.db, &PROJECT, &id, write::prepare(&PROJECT, &patch)?).await?;
         let sync = github_sync::sync(&state, std::slice::from_ref(&full_name), token, false).await;

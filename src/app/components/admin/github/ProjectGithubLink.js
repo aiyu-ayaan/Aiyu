@@ -26,6 +26,8 @@ export default function ProjectGithubLink({ project }) {
             if (!res.ok) throw new Error(data.error || 'The request failed');
             if (data.sync?.status === 'error') throw new Error(`Linked, but the sync failed: ${data.sync.error}`);
             toast(done, { success: true });
+            // Public reads may be served stale from the browser cache: refresh the one the editor loads.
+            await fetch(`/api/projects/${project._id}`, { cache: 'reload' }).catch(() => {});
             // The form holds the old values; saving it now would overwrite what changed.
             window.location.reload();
         } catch (error) {
