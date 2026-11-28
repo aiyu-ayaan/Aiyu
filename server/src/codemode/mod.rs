@@ -393,6 +393,9 @@ async fn dispatch_request(
     }
 }
 
+const UPLOAD: &str = "/api/upload";
+const CAPTION: &str = "/api/admin/ai/generate";
+
 async fn dispatch_upload(
     state: &AppState,
     caller: &CallerContext,
@@ -444,6 +447,14 @@ async fn dispatch_upload(
         ));
     }
 
+    // Where the file goes: the uploads folder unless `to` names the caption generator.
+    let to = obj.get("to").and_then(Value::as_str).unwrap_or(UPLOAD);
+    if to != UPLOAD && to != CAPTION {
+        return Err(format!("codemode.upload `to` must be {UPLOAD} or {CAPTION}"));
+    }
+    // The second text part of the form: the stored name, or what the caption should say.
+    let (field, text) = if to == UPLOAD { ("name", name) } else { ("prompt", obj.get("prompt").and_then(Value::as_str).unwrap_or("")) };
+
     let boundary = format!("aiyu-cm-{}", new_id());
     let mut multipart = Vec::with_capacity(decoded.len() + 512);
     multipart.extend_from_slice(
@@ -455,14 +466,14 @@ async fn dispatch_upload(
     multipart.extend_from_slice(&decoded);
     multipart.extend_from_slice(
         format!(
-            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{boundary}--\r\n"
+            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{text}\r\n--{boundary}--\r\n"
         )
         .as_bytes(),
     );
 
     let mut builder = Request::builder()
         .method(Method::POST)
-        .uri("/api/upload")
+        .uri(to)
         .header(INTERNAL_AUTH_HEADER, &state.codemode_internal_secret)
         .header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"));
 
@@ -482,7 +493,7 @@ async fn dispatch_upload(
         .await
         .map_err(|e| format!("internal upload dispatch error: {e}"))?;
 
-    record_write_audit(state, caller, &token.name, "POST", "/api/upload").await;
+    record_write_audit(state, caller, &token.name, "POST", to).await;
 
     let status = res.status().as_u16();
     let bytes = axum::body::to_bytes(res.into_body(), MAX_REPLY_BYTES)

@@ -585,3 +585,17 @@ fn openapi_document_matches_catalog_and_filters_by_scope() {
     assert!(write_ops > read_ops, "write scope must expose more operations than read scope");
     assert_eq!(write_ops, CATALOG.len());
 }
+
+/// The write allow lists must cover what the admin forms save, or scripts silently cannot edit it.
+#[test]
+fn home_and_header_rows_allow_every_field_the_admin_forms_save() {
+    for (path, fields) in [
+        ("/api/home", &["name", "homeRoles", "githubLink", "codeSnippets", "resumeIcon", "resumeMode", "resumeStatus", "heroSectionType", "statusSection", "showcaseSection"][..]),
+        ("/api/header", &["navLinks", "contactLink", "showClassic"][..]),
+    ] {
+        let entry = match_entry("PUT", path, Scope::Write).expect("write row");
+        for field in fields {
+            assert!(entry.allowed_body_fields.contains(field), "{path} refuses {field}");
+        }
+    }
+}

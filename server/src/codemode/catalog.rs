@@ -878,7 +878,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         admin_paths: &["/admin/home"],
         summary: "Update home page singleton content",
         params: &[],
-        allowed_body_fields: &["name", "intro", "homeRoles", "githubLink", "codeSnippets", "showcaseSection", "heroTitle", "heroSubtitle", "ctaText", "ctaLink"],
+        allowed_body_fields: &["name", "homeRoles", "githubLink", "codeSnippets", "resumeIcon", "resumeMode", "resumeStatus", "heroSectionType", "statusSection", "showcaseSection"],
         redactions: &[],
     },
     CatalogEntry {
@@ -900,7 +900,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         admin_paths: &["/admin/header"],
         summary: "Update site header navigation and logo config",
         params: &[],
-        allowed_body_fields: &["navLinks", "contactLink", "logoText", "showThemeToggle", "showSearch"],
+        allowed_body_fields: &["navLinks", "contactLink", "showClassic"],
         redactions: &[],
     },
     // Projects
@@ -1647,7 +1647,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         scope: Scope::Write,
         section: "AI Core",
         admin_paths: &["/admin/ai"],
-        summary: "Generate an image caption using configured AI Core vision providers",
+        summary: "Generate an image caption (call it with codemode.upload({ name, type, base64, to, prompt }), not codemode.request)",
         params: &[],
         allowed_body_fields: &[],
         redactions: &[],

@@ -197,7 +197,7 @@ async fn write_round_trips_and_upload_succeed_and_record_audit_entries() {
             // Home, About, Header, Config
             const home = await codemode.request({{ method: "PUT", path: "/api/home", body: {{ name: "Aiyu Home" }} }});
             const about = await codemode.request({{ method: "PUT", path: "/api/about", body: {{ name: "Aiyu About" }} }});
-            const header = await codemode.request({{ method: "PUT", path: "/api/header", body: {{ logoText: "AIYU" }} }});
+            const header = await codemode.request({{ method: "PUT", path: "/api/header", body: {{ showClassic: false }} }});
             const cfg = await codemode.request({{ method: "PUT", path: "/api/config", body: {{ siteTitle: "Updated Title" }} }});
 
             // Projects CRUD
@@ -299,4 +299,26 @@ async fn write_round_trips_and_upload_succeed_and_record_audit_entries() {
     assert!(rows.iter().any(|(_, d)| d.contains("POST /api/upload")), "missing upload audit row: {rows:?}");
     assert!(rows.iter().any(|(_, d)| d.contains("PUT /api/config")), "missing config audit row: {rows:?}");
     assert!(rows.iter().any(|(_, d)| d.contains("POST /api/projects")), "missing projects audit row: {rows:?}");
+}
+
+#[tokio::test]
+async fn upload_can_target_the_caption_generator_and_nothing_else() {
+    let app = test_app().await;
+    let png = base64::engine::general_purpose::STANDARD.encode(PNG_1X1);
+    let code = format!(
+        r#"async () => {{
+            const file = {{ name: "a.png", type: "image/png", base64: "{png}" }};
+            const caption = await codemode.upload({{ ...file, to: "/api/admin/ai/generate", prompt: "short" }});
+            let other = "allowed";
+            try {{ await codemode.upload({{ ...file, to: "/api/admin/import" }}); }} catch (e) {{ other = String(e); }}
+            return {{ caption, other }};
+        }}"#
+    );
+    let (status, body) = exec(&app, &app.write_auth, "127.0.9.9", &code).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["success"], json!(true), "{body}");
+    // AI is off in this database: the handler's own refusal, reached with a real form.
+    let caption = body["result"]["caption"].to_string();
+    assert!(!caption.contains("Invalid form data") && body["result"]["caption"]["status"] != json!(200), "{caption}");
+    assert!(body["result"]["other"].as_str().unwrap().contains("must be /api/upload"), "{body}");
 }
