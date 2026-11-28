@@ -10,7 +10,7 @@ const DATA = {
                 post: {
                     tags: ['Gallery'],
                     summary: 'Create an item',
-                    'x-scope': 'write',
+                    'x-claim': 'gallery.write', 'x-scope': 'write',
                     requestBody: {
                         content: {
                             'application/json': {
@@ -23,10 +23,10 @@ const DATA = {
                 put: {
                     tags: ['Gallery'],
                     summary: 'Update items',
-                    'x-scope': 'write',
+                    'x-claim': 'gallery.write', 'x-scope': 'write',
                     requestBody: { content: { 'application/json': { schema: { properties: {} }, examples: { 'Update one item': { value: { id: 'a' } }, 'Reorder items': { value: { items: [] } } } } } },
                 },
-                delete: { tags: ['Gallery'], summary: 'Delete', 'x-scope': 'write', parameters: [{ name: 'id', in: 'query', required: true, description: 'Item id' }] },
+                delete: { tags: ['Gallery'], summary: 'Delete', 'x-claim': 'gallery.write', 'x-scope': 'write', parameters: [{ name: 'id', in: 'query', required: true, description: 'Item id' }] },
             },
         },
     },

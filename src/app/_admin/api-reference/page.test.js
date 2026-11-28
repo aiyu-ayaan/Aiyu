@@ -20,12 +20,13 @@ function renderPage() {
 describe('AdminApiReferencePage', () => {
     beforeEach(() => {
         vi.restoreAllMocks();
-        global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ success: true, data: { hasToken: false, last4: '', createdAt: null } }) }));
+        global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ success: true }) }));
     });
 
-    it('leaves agent access to the MCP page', () => {
+    it('manages no tokens itself and points to the access token page', () => {
         const { container } = renderPage();
-        expect(container.textContent).not.toMatch(/code mode|codemode|agent token/i);
+        expect(container.textContent).not.toMatch(/code mode|codemode|blog api token|generate token/i);
+        expect(container.querySelector('a[href="/admin/tokens"]')).toBeTruthy();
     });
 
     it('renders VS Code Dark+ syntax-highlighted token spans and preserves Copy', async () => {

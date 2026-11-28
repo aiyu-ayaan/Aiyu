@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from 'react';
-import { FaCopy, FaKey, FaMagnifyingGlass, FaRotate, FaTrashCan } from 'react-icons/fa6';
-import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
-import { Badge, Field, Loading, PageHeader, Panel } from '@/app/components/admin/ui';
+import { FaMagnifyingGlass } from 'react-icons/fa6';
+import { Badge, Field, PageHeader, Panel } from '@/app/components/admin/ui';
 import '@/app/styles/admin-system.css';
 import EndpointReference, { filterGroups, sectionId, useEndpointReference } from './EndpointReference';
 import ApiCodeBlock from '@/app/components/admin/ApiCodeBlock';
 
 const sections = [
-    { id: 'token', label: 'API token' },
     { id: 'create-blog', label: 'Create blog post', method: 'POST', path: '/api/blogs' },
     { id: 'upload-image', label: 'Upload image', method: 'POST', path: '/api/admin/images/upload' },
     { id: 'system-prompt', label: 'System prompt', method: 'GET', path: '/api/admin/system-prompt' },
@@ -19,13 +17,6 @@ const sections = [
 ];
 
 export default function AdminApiReferencePage() {
-    const { confirm } = useAdminFeedback();
-    const [loading, setLoading] = useState(true);
-    const [saving, setSaving] = useState(false);
-    const [revoking, setRevoking] = useState(false);
-    const [tokenStatus, setTokenStatus] = useState({ hasToken: false, last4: '', createdAt: null });
-    const [newToken, setNewToken] = useState('');
-    const [copied, setCopied] = useState(false);
     const [activeSection, setActiveSection] = useState(sections[0].id);
     const [filterQuery, setFilterQuery] = useState('');
 
@@ -47,10 +38,10 @@ export default function AdminApiReferencePage() {
         }),
         []
     );
-    const createBlogHeaders = `Authorization: Bearer <YOUR_BLOG_API_TOKEN>
+    const createBlogHeaders = `Authorization: Bearer <ACCESS_TOKEN>
 Content-Type: application/json`;
     const uploadImageHeaders = `Content-Type: multipart/form-data
-Authorization: Bearer <YOUR_BLOG_API_TOKEN>`;
+Authorization: Bearer <ACCESS_TOKEN>`;
     const uploadImageRequest = `file=@cover-image.jpg
 name=blog-cover`;
     const uploadImageResponse = `{
@@ -60,7 +51,7 @@ name=blog-cover`;
     "thumbnailUrl": "/api/uploads/....-thumb.webp"
   }
 }`;
-    const systemPromptHeaders = `Authorization: Bearer <YOUR_BLOG_API_TOKEN>`;
+    const systemPromptHeaders = `Authorization: Bearer <ACCESS_TOKEN>`;
     const systemPromptResponse = `You are an AI assistant representing <name>.
 
 Your job is to answer using the latest website data from the portfolio database...
@@ -81,17 +72,17 @@ Website database context (JSON, indentation 2)
   "websiteContext": { ... }
 }`;
     const createBlogCurl = `curl -X POST "http://localhost:3000/api/blogs" \\
-  -H "Authorization: Bearer YOUR_TOKEN_HERE" \\
+  -H "Authorization: Bearer aiyu_agent_YOUR_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify(samplePayload)}'`;
     const uploadImageCurl = `curl -X POST "http://localhost:3000/api/admin/images/upload" \\
-  -H "Cookie: token=<admin_session_token>" \\
+  -H "Authorization: Bearer aiyu_agent_YOUR_TOKEN" \\
   -F "file=@cover-image.jpg" \\
   -F "name=blog-cover"
 
 # then use returned data.url in your /api/blogs request body`;
     const systemPromptCurl = `curl -X GET "http://localhost:3000/api/admin/system-prompt" \\
-  -H "Cookie: token=<admin_session_token>"`;
+  -H "Authorization: Bearer aiyu_agent_YOUR_TOKEN"`;
 
     // ── AI Hub · Sections ──
     const skillsShape = useMemo(
@@ -117,7 +108,7 @@ Website database context (JSON, indentation 2)
     );
     const aiSkillsGetCurl = `curl "http://localhost:3000/api/ai/skills"`;
     const createSkillCurl = `curl -X POST "http://localhost:3000/api/ai/skills/items" \\
-  -H "Authorization: Bearer YOUR_TOKEN" \\
+  -H "Authorization: Bearer aiyu_agent_YOUR_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify({
       categoryId: 'cat_motion',
@@ -126,7 +117,7 @@ Website database context (JSON, indentation 2)
       url: 'https://gsap.com/docs/v3/Plugins/ScrollTrigger/',
   })}'`;
     const createPromptCurl = `curl -X POST "http://localhost:3000/api/ai/prompts" \\
-  -H "Authorization: Bearer YOUR_TOKEN" \\
+  -H "Authorization: Bearer aiyu_agent_YOUR_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify({
       title: 'Grounded RAG Answerer',
@@ -150,85 +141,12 @@ Website database context (JSON, indentation 2)
         return () => window.removeEventListener('scroll', handleScroll);
     }, []);
 
-    const fetchStatus = async () => {
-        setLoading(true);
-        try {
-            const res = await fetch('/api/admin/blogs/token');
-            const data = await res.json();
-            if (data?.success && data?.data) {
-                setTokenStatus(data.data);
-            }
-        } catch (error) {
-            console.error('Failed to fetch token status', error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        fetchStatus();
-    }, []);
-
-    const generateToken = async () => {
-        setSaving(true);
-        setCopied(false);
-        try {
-            const res = await fetch('/api/admin/blogs/token', { method: 'POST' });
-            const data = await res.json();
-            if (data?.success) {
-                setNewToken(data.data.token);
-                await fetchStatus();
-            }
-        } catch (error) {
-            console.error('Failed to generate token', error);
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const revokeToken = async () => {
-        if (
-            !(await confirm({
-                title: 'Revoke blog API token?',
-                message: 'Existing automations will fail until you generate a new token.',
-                confirmText: 'Revoke',
-                danger: true,
-            }))
-        )
-            return;
-        setRevoking(true);
-        try {
-            const res = await fetch('/api/admin/blogs/token', { method: 'DELETE' });
-            const data = await res.json();
-            if (data?.success) {
-                setNewToken('');
-                await fetchStatus();
-            }
-        } catch (error) {
-            console.error('Failed to revoke token', error);
-        } finally {
-            setRevoking(false);
-        }
-    };
-
-    const copyToken = async () => {
-        if (!newToken) return;
-        try {
-            await navigator.clipboard.writeText(newToken);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-        } catch (error) {
-            console.error('Failed to copy token', error);
-        }
-    };
-
     const endpoints = useEndpointReference();
     const shownGroups = endpoints.groups && filterGroups(endpoints.groups, filterQuery);
     // The sidebar: the token, then every section of the endpoint list, then the guides.
     const nav = [
-        sections[0],
         ...(shownGroups || []).map((g) => ({ id: sectionId(g.name), label: g.name, count: g.routes.length })),
-        ...sections.slice(1),
+        ...sections,
     ];
 
     const matchesFilter = (keywords) => {
@@ -247,91 +165,11 @@ Website database context (JSON, indentation 2)
 
             <div className="adm-split">
                 <div className="adm-stack">
-                    {matchesFilter('token bearer auth key blog') && (
-                        <Panel
-                            id="token"
-                            title="API token"
-                            className="scroll-mt-24"
-                            actions={
-                                <Badge tone={tokenStatus.hasToken ? 'ok' : 'warn'}>
-                                    {tokenStatus.hasToken ? 'Active' : 'Not generated'}
-                                </Badge>
-                            }
-                        >
-                            <div className="space-y-4">
-                                {loading ? (
-                                    <Loading label="Loading token status" rows={2} />
-                                ) : (
-                                    <div className="space-y-4">
-                                        {tokenStatus.hasToken && (
-                                            <p className="adm-help">
-                                                Token ending:{' '}
-                                                <code className="adm-code">****{tokenStatus.last4}</code>
-                                                {tokenStatus.createdAt
-                                                    ? ` · Created ${new Date(tokenStatus.createdAt).toLocaleString()}`
-                                                    : ''}
-                                            </p>
-                                        )}
-
-                                        <div className="flex flex-wrap gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={generateToken}
-                                                disabled={saving}
-                                                className="adm-btn adm-btn-primary"
-                                            >
-                                                {saving ? (
-                                                    <FaRotate aria-hidden="true" className="animate-spin" />
-                                                ) : (
-                                                    <FaKey aria-hidden="true" />
-                                                )}
-                                                {saving
-                                                    ? 'Generating'
-                                                    : tokenStatus.hasToken
-                                                    ? 'Regenerate token'
-                                                    : 'Generate token'}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={revokeToken}
-                                                disabled={revoking || !tokenStatus.hasToken}
-                                                className="adm-btn adm-btn-danger"
-                                            >
-                                                <FaTrashCan aria-hidden="true" />
-                                                {revoking ? 'Revoking' : 'Revoke token'}
-                                            </button>
-                                        </div>
-
-                                        {newToken && (
-                                            <div className="adm-notice adm-notice-warn space-y-2">
-                                                <p className="font-semibold text-[var(--text-bright)]">
-                                                    Copy now (shown once)
-                                                </p>
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <code className="adm-code flex-1 break-all">{newToken}</code>
-                                                    <button
-                                                        type="button"
-                                                        onClick={copyToken}
-                                                        className="adm-btn"
-                                                    >
-                                                        <FaCopy aria-hidden="true" />{' '}
-                                                        {copied ? 'Copied' : 'Copy token'}
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                        </Panel>
-                    )}
-
                     {matchesFilter('all endpoints access session mcp') && (
                         <p className="adm-help">
-                            Every route of the site. Over REST, changes need your admin session cookie and most content reads
-                            are public. Agents use the <code className="adm-code">MCP</code> rows through{' '}
-                            <a className="adm-link" href="/admin/mcp">MCP</a>, with the level shown; other rows are closed to
-                            them.
+                            Every route of the site. A row with a permission such as <code className="adm-code">projects.create</code>{' '}
+                            takes an <a className="adm-link" href="/admin/tokens">access token</a> holding it, over REST or MCP, or your
+                            admin session. Routes marked admin sign-in only take no token.
                         </p>
                     )}
 
@@ -449,7 +287,7 @@ Website database context (JSON, indentation 2)
                                 <div className="adm-notice adm-notice-warn">
                                     Write endpoints (POST, PUT, DELETE) accept either the admin session cookie or
                                     an <code className="adm-code">Authorization: Bearer &lt;token&gt;</code>{' '}
-                                    header with the blog API token above. Reads need no auth.
+                                    header with an access token that holds the permission. Reads need no auth.
                                 </div>
 
                                 <div className="grid gap-4 sm:grid-cols-2">

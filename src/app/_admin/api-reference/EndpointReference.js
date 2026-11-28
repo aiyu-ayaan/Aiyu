@@ -34,8 +34,8 @@ function fromOperation(method, path, op) {
         method: method.toUpperCase(),
         path,
         summary: op.summary,
-        access: `MCP: ${op['x-scope']}`,
-        alsoWrites: op['x-also-writes'] || [],
+        access: op['x-claim'],
+        requires: op['x-requires'] || [],
         query: (op.parameters || []).filter((p) => p.in === 'query'),
         fields: Object.entries(content?.schema?.properties || {}).map(([name, schema]) => ({
             name,
@@ -52,7 +52,8 @@ function fromOther(route) {
     const json = examples.find((e) => e.contentType === 'application/json');
     return {
         ...route,
-        alsoWrites: [],
+        access: route.access === 'session' ? 'admin sign-in only' : route.access,
+        requires: [],
         query: [],
         fields: Object.entries(json?.body || {}).map(([name, value]) => ({
             name,
@@ -167,7 +168,7 @@ function Endpoint({ route }) {
                 </div>
                 <span className="text-xs text-[var(--text-secondary)]">
                     {route.access}
-                    {route.alsoWrites.length > 0 && ` + write: ${route.alsoWrites.join(', ')}`}
+                    {route.requires.length > 0 && ` + ${route.requires.join(', ')}`}
                 </span>
             </div>
             <p className="text-sm text-[var(--text-secondary)]">{route.summary}</p>
