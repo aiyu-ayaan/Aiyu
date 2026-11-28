@@ -3,6 +3,8 @@
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
+use crate::write::{Kind, Table};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scope {
     Read,
@@ -1972,6 +1974,49 @@ fn redact_segments(value: &mut Value, segments: &[&str]) {
     }
 }
 
+/// The table whose columns a route's body fields are.
+fn body_table(path: &str) -> Option<&'static Table> {
+    use crate::{admin_ai, admin_blogs, admin_content, admin_crons, admin_legal};
+    let under = |prefix: &str| path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    if under("/api/legal/documents") || path.ends_with("/documents") {
+        return Some(&admin_legal::DOCUMENT);
+    }
+    let tables: [(&str, &Table); 12] = [
+        ("/api/projects", &admin_content::PROJECT),
+        ("/api/deployments", &admin_content::DEPLOYMENT),
+        ("/api/socials", &admin_content::SOCIAL),
+        ("/api/themes", &admin_content::THEME),
+        ("/api/blogs", &admin_blogs::BLOG),
+        ("/api/legal/apps", &admin_legal::APP),
+        ("/api/ai/skills/categories", &admin_ai::CATEGORY),
+        ("/api/ai/skills/items", &admin_ai::SKILL),
+        ("/api/ai/recommendations", &admin_ai::RECOMMENDATION),
+        ("/api/ai/credits", &admin_ai::CREDIT),
+        ("/api/ai/prompts", &admin_ai::PROMPT),
+        ("/api/admin/crons/{id}", &admin_crons::CRON),
+    ];
+    tables.into_iter().find(|(prefix, _)| under(prefix)).map(|(_, table)| table)
+}
+
+/// The JSON type of a body field; empty (any) when the route does not write a table column of that name.
+fn field_schema(path: &str, field: &str) -> Value {
+    // The gallery routes wrap their columns, and `PATCH /api/themes/active` is not a theme row.
+    let column = match path {
+        "/api/gallery" => crate::admin_content::GALLERY.columns.iter().find(|c| c.0 == field),
+        "/api/themes/active" => None,
+        _ => body_table(path).and_then(|table| table.columns.iter().find(|c| c.0 == field)),
+    };
+    match column.map(|c| c.1) {
+        Some(Kind::Text | Kind::Date) => json!({ "type": "string" }),
+        Some(Kind::OptText | Kind::OptDate) => json!({ "type": ["string", "null"] }),
+        Some(Kind::Int) => json!({ "type": "integer" }),
+        Some(Kind::Bool) => json!({ "type": "boolean" }),
+        Some(Kind::List) => json!({ "type": "array", "items": { "type": "string" } }),
+        _ if field == "orderedIds" || field == "filenames" => json!({ "type": "array", "items": { "type": "string" } }),
+        _ => json!({}),
+    }
+}
+
 /// Generate an OpenAPI 3.1.0 document filtered to operations allowed by `grants`.
 pub fn openapi_document(grants: impl Into<Grants>) -> Value {
     let grants = grants.into();
@@ -2008,7 +2053,7 @@ pub fn openapi_document(grants: impl Into<Grants>) -> Value {
             let props: Map<String, Value> = entry
                 .allowed_body_fields
                 .iter()
-                .map(|&f| (f.to_string(), json!({})))
+                .map(|&f| (f.to_string(), field_schema(entry.path, f)))
                 .collect();
             op.insert(
                 "requestBody".into(),

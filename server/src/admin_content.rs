@@ -26,7 +26,7 @@ pub(crate) const SOCIAL: Table = Table {
     created_at: false,
     updated_at: false,
 };
-const THEME: Table = Table {
+pub(crate) const THEME: Table = Table {
     name: "Theme",
     columns: &[("name", Text), ("slug", Text), ("description", Text), ("isCustom", Bool), ("isPredefined", Bool), ("variants", Json)],
     created_at: true,
@@ -53,7 +53,7 @@ pub(crate) const DEPLOYMENT: Table = Table {
     created_at: true,
     updated_at: true,
 };
-const GALLERY: Table = Table {
+pub(crate) const GALLERY: Table = Table {
     name: "Gallery",
     columns: &[
         ("src", Text), ("thumbnail", OptText), ("description", Text), ("width", Int), ("height", Int), ("isPinned", Bool),

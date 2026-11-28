@@ -21,7 +21,7 @@ use crate::{
     write::{self, Kind::*, Singleton, Table},
 };
 
-const CRON: Table = Table {
+pub(crate) const CRON: Table = Table {
     name: "Cron",
     columns: &[
         ("name", Text), ("type", Text), ("schedule", Text), ("enabled", Bool), ("action", Text), ("webhookUrl", OptText),

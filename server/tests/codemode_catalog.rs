@@ -640,3 +640,16 @@ fn nothing_that_repeats_a_cron_request_is_returned() {
     apply_redactions(&mut list, match_entry("GET", "/api/admin/crons", Scope::Read).unwrap().redactions);
     assert!(!list.to_string().contains("secret"), "{list}");
 }
+
+/// Without types an agent sends `"year": 2026` and gets only "Failed to create project".
+#[test]
+fn body_fields_carry_the_types_their_columns_need() {
+    let spec = openapi_document(Scope::Write);
+    let field = |path: &str, method: &str, name: &str| spec["paths"][path][method]["requestBody"]["content"]["application/json"]["schema"]["properties"][name].clone();
+    assert_eq!(field("/api/projects", "post", "year"), json!({ "type": "string" }));
+    assert_eq!(field("/api/projects/{id}", "put", "techStack")["type"], "array");
+    assert_eq!(field("/api/deployments", "post", "displayOrder"), json!({ "type": "integer" }));
+    assert_eq!(field("/api/legal/apps/{id}/documents", "post", "published"), json!({ "type": "boolean" }));
+    assert_eq!(field("/api/gallery", "post", "width"), json!({ "type": "integer" }));
+    assert_eq!(field("/api/themes/active", "patch", "variant"), json!({}));
+}

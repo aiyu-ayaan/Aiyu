@@ -24,17 +24,17 @@ const fn table(name: &'static str, columns: &'static [(&'static str, Kind)]) -> 
     Table { name, columns, created_at: true, updated_at: true }
 }
 
-const CATEGORY: Table = table("AiSkillCategory", &[("label", Text), ("accent", Text), ("displayOrder", Int)]);
-const SKILL: Table = table("AiSkill", &[("categoryId", Text), ("name", Text), ("description", Text), ("url", OptText), ("displayOrder", Int)]);
-const RECOMMENDATION: Table = table(
+pub(crate) const CATEGORY: Table = table("AiSkillCategory", &[("label", Text), ("accent", Text), ("displayOrder", Int)]);
+pub(crate) const SKILL: Table = table("AiSkill", &[("categoryId", Text), ("name", Text), ("description", Text), ("url", OptText), ("displayOrder", Int)]);
+pub(crate) const RECOMMENDATION: Table = table(
     "AiRecommendation",
     &[("name", Text), ("url", Text), ("rating", Int), ("accent", Text), ("blurb", Text), ("tags", List), ("displayOrder", Int)],
 );
-const CREDIT: Table = table(
+pub(crate) const CREDIT: Table = table(
     "AiCredit",
     &[("name", Text), ("offer", Text), ("url", Text), ("noCard", Bool), ("freeApi", Bool), ("note", Text), ("displayOrder", Int)],
 );
-const PROMPT: Table = table("AiPrompt", &[("title", Text), ("role", Text), ("prompt", Text), ("displayOrder", Int)]);
+pub(crate) const PROMPT: Table = table("AiPrompt", &[("title", Text), ("role", Text), ("prompt", Text), ("displayOrder", Int)]);
 
 const ACCENT: &str = "var(--accent-cyan)";
 

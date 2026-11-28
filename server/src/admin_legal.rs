@@ -22,13 +22,13 @@ use crate::{
 
 use Kind::{Bool, Int, OptText, Text};
 
-const APP: Table = Table {
+pub(crate) const APP: Table = Table {
     name: "LegalApp",
     columns: &[("name", Text), ("slug", Text), ("packageName", Text), ("description", Text), ("contactEmail", Text), ("deploymentId", OptText)],
     created_at: true,
     updated_at: true,
 };
-const DOCUMENT: Table = Table {
+pub(crate) const DOCUMENT: Table = Table {
     name: "LegalDocument",
     columns: &[
         ("appId", Text), ("kind", Text), ("title", Text), ("slug", Text), ("format", Text), ("content", Text), ("seoDescription", Text),
