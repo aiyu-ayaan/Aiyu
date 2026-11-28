@@ -18,7 +18,7 @@ and runs the scheduled tasks. Plan and progress: `development/TODO.md`.
 | Contact form | `/api/contact/message`: the public `POST` (with notifications and the n8n webhook), the admin `GET` and `DELETE` |
 | Notifications, previews | `/api/admin/notifications/test`, `/api/og-preview` (public hosts only) |
 | Project repository link | `POST`/`DELETE /api/projects/{id}/github` |
-| Admin settings | `/api/admin/{ads,social,notifications}`, `seo/config`, `blogs/token`, `codemode/tokens[/{id}]`, `crons`, `crons/{id}`, `crons/{id}/run`, `crons/{env,logs,preview,timezone}`, `health/targets`, `analytics`, `security/*` |
+| Admin settings | `/api/admin/{ads,social,notifications}`, `seo/config`, `blogs/token`, `tokens[/{id}]`, `tokens/claims`, `crons`, `crons/{id}`, `crons/{id}/run`, `crons/{env,logs,preview,timezone}`, `health/targets`, `analytics`, `security/*` |
 | Code Mode | `/api/mcp` (MCP; scoped `aiyu_agent_...` bearer tokens only) |
 | Crawler and agent files | `robots.txt`, `sitemap.xml`, `ads.txt`, `auth.md`, `/docs/api` |
 | Uploads and storage | `/api/upload`, `/api/uploads/{file}`, `/api/admin/{images/upload,icons,storage,storage/migrate,storage/unreferenced,migrate-gallery}`. HEIC needs the system `libheif1` (loaded at run time) |
@@ -37,12 +37,12 @@ Responses are compressed (brotli, gzip; zips, PDFs, fonts and video are skipped)
 - Writes need the admin `session` cookie. A valid token is not enough: its `Session` row must exist and not be
   revoked or expired.
 - `POST /api/blogs` and the AI Hub writes (including `/api/ai/layout` and `/api/ai/seed`) also accept
-  `Authorization: Bearer <token>`, the blog API token.
-- `/api/mcp` accepts **only** a scoped Code Mode agent token
-  (`Authorization: Bearer aiyu_agent_...`, created on `/admin/mcp` via `GET/POST /api/admin/codemode/tokens`
-  and revoked via `DELETE /api/admin/codemode/tokens/{id}`). Agent tokens are rejected on every other route. A token is `read`,
-  `write`, or custom (`read`, `write` or `admin` per catalog section); changes are allow-listed per catalog row and
-  recorded in `AuditLog`.
+  `Authorization: Bearer <token>`, the legacy blog token.
+- **Access tokens** (`Authorization: Bearer aiyu_agent_...`, created on `/admin/tokens` via `GET/POST /api/admin/tokens`,
+  revoked via `DELETE /api/admin/tokens/{id}`) hold one claim per catalog route, work on the REST API, `/api/mcp` or
+  both, and live 1 to 365 days. On REST, `codemode/gateway.rs` checks the claim and the body fields before any handler
+  runs, redacts the reply and audits changes; routes outside the catalog refuse every token. Older read, write and
+  section tokens keep their reach over MCP only.
 - `/api/analytics/track` and sign-in are public.
 - `limited_api()` in `src/lib.rs` applies the API rate limit: add every new `POST`, `PUT`, `PATCH` or `DELETE`
   route there.
@@ -70,7 +70,7 @@ Search-engine pings run after the reply (`indexing.rs`) and never fail a write.
 | `restore.rs`, `drive.rs` | restore of backups, Google Drive |
 | `ai_core.rs`, `ai_modes.rs` | AI settings, provider calls, writing modes, captions, health analyzer |
 | `seo_admin.rs`, `indexing.rs` | SEO audit, crawl and fixer; Google Indexing API and automatic pings |
-| `codemode/{mod,mcp,catalog,examples,sandbox,token}.rs` | the MCP endpoint (`mcp.rs`), allow-listed OpenAPI catalog, `boa_engine` child sandbox, and `AgentToken` CRUD/auth |
+| `codemode/{mod,mcp,gateway,catalog,examples,sandbox,token}.rs` | the MCP endpoint (`mcp.rs`), allow-listed OpenAPI catalog, `boa_engine` child sandbox, and `AgentToken` CRUD/auth |
 | `export.rs` | backup zip |
 
 `crypto.rs` and `session.rs` read values written by the former Node code (encrypted DB fields, the `session` cookie).
@@ -122,12 +122,12 @@ Reads `.env` from the working directory.
 ## Code Mode sandbox
 
 **MCP:** `/api/mcp` serves Code Mode to MCP clients with the official `rmcp` SDK: Streamable HTTP, stateless, JSON
-replies, two tools (`search`, `execute`). It is the only way to use an agent token (401 without one), accepts
+replies, two tools (`search`, `execute`). It takes an access token made for MCP (401 without one), accepts
 browser `Origin` only from the site and loopback, and allows 90 requests a minute per IP.
 
 Code Mode runs agent-submitted JavaScript (`async () => { ... }`) in a fresh `aiyu-server codemode-sandbox` child process powered by `boa_engine` (with `IdleModuleLoader` and no filesystem, network, env, or timer APIs).
 
-- **Tools**: `search` (`codemode.spec()`), `execute` (`codemode.spec()`, `codemode.request(...)`, and `codemode.upload(...)` with write on Resources or AI Core), plus session-only `GET /api/admin/api-reference` (every route) and management at `GET/POST /api/admin/codemode/tokens`, `DELETE /api/admin/codemode/tokens/{id}` and `GET /api/admin/codemode/permissions`.
+- **Tools**: `search` (`codemode.spec()`), `execute` (`codemode.spec()`, `codemode.request(...)`, and `codemode.upload(...)` with the `uploads.create` or `ai.caption.generate` claim), plus session-only `GET /api/admin/api-reference` (every route) and token management under `/api/admin/tokens`.
 - **Sandbox & rate limits**: 64 KB max script size, 30 s wall-clock timeout, 128 MB `RLIMIT_AS` child memory cap, 50 `codemode.request` calls per run, 2 MB router reply cap, 2 concurrent runs (a third is refused), 90 MCP requests/min per IP, and 24,000-character output cap (`--- TRUNCATED ---`).
 
 ## CLI subcommands

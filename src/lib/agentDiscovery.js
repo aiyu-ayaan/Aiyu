@@ -96,7 +96,7 @@ This service exposes public portfolio APIs and protected admin APIs.
 
 ## AI Hub Content — Write Endpoints
 
-Each of the four AI Hub sections is independently CRUD-able. Writes (POST/PUT/DELETE) require an admin session cookie OR an Authorization: Bearer <token> header (the blog API token from /admin/api-reference). Reads above are public.
+Each of the four AI Hub sections is independently CRUD-able. Writes (POST/PUT/DELETE) require an admin session cookie OR an Authorization: Bearer <token> header with an access token from /admin/tokens that holds the claim. Reads above are public.
 
 - Skills: POST /api/ai/skills/categories, PUT|DELETE /api/ai/skills/categories/{id}; POST /api/ai/skills/items, PUT|DELETE /api/ai/skills/items/{id}.
 - Recommendations: POST /api/ai/recommendations, PUT|DELETE /api/ai/recommendations/{id}.
@@ -106,7 +106,7 @@ Each of the four AI Hub sections is independently CRUD-able. Writes (POST/PUT/DE
 
 ## Protected Endpoints
 
-Admin routes under /api/admin require the site's session cookie. Agents can discover the protected resource metadata at /.well-known/oauth-protected-resource and credential rules at ${toAbsoluteSiteUrl('/auth.md')}.
+Admin routes take the site's session cookie, or an access token that holds the route's claim. Agents can discover the protected resource metadata at /.well-known/oauth-protected-resource and credential rules at ${toAbsoluteSiteUrl('/auth.md')}.
 
 ## Code Mode (MCP)
 
@@ -117,7 +117,7 @@ AI agents manage the site through one MCP server at ${toAbsoluteSiteUrl('/api/mc
 
 A tool result is \`{ "success": true, "result": ..., "logs": [], "truncated": false }\` (or \`{ "success": false, "error": "...", "logs": [] }\`).
 
-Code Mode tokens expire after 30 days, are \`read\` (default), \`write\`, or custom with a level per section, are accepted **only** on \`/api/mcp\`, and are created/revoked on \`/admin/mcp\`.
+Access tokens come from \`/admin/tokens\`: one token for the REST API, MCP or both, holding one claim per allowed action, for 1 to 365 days.
 
 - Agent skill: ${toAbsoluteSiteUrl('/.well-known/agent-skills/aiyu-codemode/SKILL.md')}
 - Authentication guide: ${toAbsoluteSiteUrl('/auth.md')}
@@ -280,22 +280,22 @@ export function getOAuthIssuerMetadata() {
         jwks_uri: toAbsoluteSiteUrl('/.well-known/jwks.json'),
         grant_types_supported: ['password'],
         response_types_supported: ['token'],
-        scopes_supported: ['public:read', 'contact:write', 'admin:read', 'admin:write'],
+        scopes_supported: ['public:read', 'contact:write'],
         token_endpoint_auth_methods_supported: ['none'],
         service_documentation: toAbsoluteSiteUrl('/docs/api'),
         // Agent registration metadata (auth.md / WorkOS agent_auth). Aiyu issues
-        // long-lived bearer tokens for agent write access manually from the
-        // admin API reference page rather than via dynamic client registration, so
+        // expiring access tokens manually from the admin panel rather than via
+        // dynamic client registration, so
         // register_uri points agents at that flow and its docs.
         agent_auth: {
             enabled: true,
             registration_metadata: toAbsoluteSiteUrl('/auth.md'),
-            register_uri: toAbsoluteSiteUrl('/admin/mcp'),
+            register_uri: toAbsoluteSiteUrl('/admin/tokens'),
             identity_types_supported: ['agent', 'admin'],
             credential_types_supported: ['bearer_token', 'session_cookie'],
             bearer_methods_supported: ['header'],
             claims_uri: toAbsoluteSiteUrl('/.well-known/oauth-protected-resource'),
-            revocation_uri: toAbsoluteSiteUrl('/admin/mcp'),
+            revocation_uri: toAbsoluteSiteUrl('/admin/tokens'),
             documentation_uri: toAbsoluteSiteUrl('/docs/api'),
         },
     };
@@ -318,15 +318,16 @@ lives in the OAuth discovery documents linked below.
 
 - **Public reads** — All \`GET\` endpoints under \`/api\` are open. No credential
   is required. Start here; most portfolio content is readable without auth.
-- **Code Mode agent tokens** — Scoped bearer tokens (\`aiyu_agent_...\`) for
-  the MCP server at \`/api/mcp\`. Tokens expire after **30 days**, are \`read\`
-  (default), \`write\`, or custom (no access, read, write or admin for each
-  section), and are accepted **only** there (rejected with \`401\` on every other
-  route). Writes made through Code Mode are recorded in the admin audit log.
-- **Blog / AI Hub API token** — Legacy single bearer token for \`POST /api/blogs\`
-  and write endpoints (\`POST\`/\`PUT\`/\`DELETE\`) under \`/api/ai/*\`.
-- **Admin** — Routes under \`/api/admin\` require an interactive admin session
-  cookie and are not available to autonomous agents directly.
+- **Access tokens** — Bearer tokens (\`aiyu_agent_...\`) holding one claim per
+  allowed action, such as \`projects.create\` or \`gallery.delete\`. Each works
+  on the REST API, on MCP (\`/api/mcp\`) or both, and expires after 1 to 365
+  days. A route needs its claim; anything not granted is refused with \`403\`.
+  Changes are recorded in the admin audit log.
+- **Legacy blog token** — A single older token for \`POST /api/blogs\`, AI Hub
+  writes and image uploads. No new ones are issued.
+- **Admin sign-in only** — Sign-in, token management, database export and
+  import, Google Drive settings, creating cron jobs, saving notification
+  channels and AI provider keys take no token.
 
 ## Identity Types
 
@@ -335,38 +336,35 @@ lives in the OAuth discovery documents linked below.
 
 ## Credential Types
 
-- \`bearer_token\` — Presented as \`Authorization: Bearer <token>\`. Use a
-  Code Mode agent token (\`aiyu_agent_...\`) for \`/api/mcp\`, or the
-  blog API token for direct \`/api/blogs\` and \`/api/ai/*\` writes.
+- \`bearer_token\` — Presented as \`Authorization: Bearer <token>\`: an access
+  token, on the REST API or as the MCP server's header.
 - \`session_cookie\` — Interactive admin sessions only.
 
 ## Registration
 
-Aiyu does not offer dynamic client registration. Agent bearer tokens are minted
-by the site owner in the admin panel:
+Aiyu does not offer dynamic client registration. Access tokens are created by
+the site owner in the admin panel:
 
-1. Owner opens ${toAbsoluteSiteUrl('/admin/mcp')}.
-2. Owner creates a **Code Mode agent token** (choosing a name and \`read\`,
-   \`write\`, or a level per section; valid for 30 days, shown once) and shares it with the agent
-   operator out of band.
-3. The operator adds ${toAbsoluteSiteUrl('/api/mcp')} to their MCP client as a
-   Streamable HTTP server with the header
-   \`Authorization: Bearer aiyu_agent_<token>\`. There is no OAuth flow for it.
+1. Owner opens ${toAbsoluteSiteUrl('/admin/tokens')}.
+2. Owner names the token, chooses where it works and for how long, ticks the
+   claims it needs, and gives the token (shown once) to the operator out of band.
+3. REST: send \`Authorization: Bearer aiyu_agent_<token>\` with the request.
+   MCP: add ${toAbsoluteSiteUrl('/api/mcp')} as a Streamable HTTP server with
+   that header. There is no OAuth flow.
 
 See the \`aiyu-codemode\` skill (${toAbsoluteSiteUrl('/.well-known/agent-skills/aiyu-codemode/SKILL.md')})
 and ${toAbsoluteSiteUrl('/docs/api')} for sandbox globals, limits, and examples.
 
 ## Revocation
 
-Code Mode agent tokens are revoked on ${toAbsoluteSiteUrl('/admin/mcp')}, the blog API token on
-${toAbsoluteSiteUrl('/admin/api-reference')}. A revoked or expired token is
-rejected immediately.
+Tokens are revoked on ${toAbsoluteSiteUrl('/admin/tokens')}. A revoked or expired
+token is rejected immediately.
 
 ## Claims & Scopes
 
-Supported scopes: \`public:read\`, \`contact:write\`, \`admin:read\`,
-\`admin:write\`. Per-resource claims are published at
-${toAbsoluteSiteUrl('/.well-known/oauth-protected-resource')}.
+Public scopes: \`public:read\`, \`contact:write\`. Access-token claims are named
+\`section.action\` and listed, per route, as \`x-claim\` in \`codemode.spec()\` and
+on the admin API reference page.
 `;
 }
 
@@ -374,7 +372,7 @@ export function getProtectedResourceMetadata() {
     return {
         resource: toAbsoluteSiteUrl('/api'),
         authorization_servers: [toAbsoluteSiteUrl('')],
-        scopes_supported: ['public:read', 'contact:write', 'admin:read', 'admin:write'],
+        scopes_supported: ['public:read', 'contact:write'],
         bearer_methods_supported: ['header'],
         resource_documentation: toAbsoluteSiteUrl('/docs/api'),
     };
@@ -439,7 +437,7 @@ claude mcp add --transport http --scope user aiyu ${toAbsoluteSiteUrl('/api/mcp'
 agy mcp add --type http --header "Authorization: Bearer aiyu_agent_<token>" aiyu ${toAbsoluteSiteUrl('/api/mcp')}
 \`\`\`
 
-Streamable HTTP, stateless. There is no other way to use an agent token.
+Streamable HTTP, stateless. The same token also works on the REST API if it was made for it.
 
 ## Tools
 
@@ -450,15 +448,22 @@ Streamable HTTP, stateless. There is no other way to use an agent token.
 
 ## Authentication & Permissions
 
-- Tokens use the \`aiyu_agent_\` prefix, expire after **30 days**, and work **only** on \`/api/mcp\`.
-- Tokens are minted and revoked on \`/admin/mcp\` (see \`/auth.md\`).
-- \`read\` (default): read operations in every section, with secrets redacted.
-- \`write\`: read plus write operations and uploads in every section.
-- Custom: a level for each section, \`read\` < \`write\` < \`admin\`. Sections without a grant are closed. Only a custom token can hold \`admin\`, which covers: enable, rename, reschedule, run and delete cron jobs; test a saved notification channel; delete unreferenced uploads and convert images; revoke sessions; reset analytics.
-- A refused call says what is missing: \`route not allowed: PUT /api/home (the token needs write on Home)\`.
-- Some operations also need write on another section (\`x-also-writes\` in the spec): GitHub sync needs Projects.
-- Every change is recorded in the admin audit log.
+- Tokens use the \`aiyu_agent_\` prefix and are created and revoked on \`/admin/tokens\` (see \`/auth.md\`).
+- A token holds one claim per allowed route, such as \`projects.create\`. Nothing else is open.
+- \`codemode.spec()\` lists only what the token may call; each operation names its \`x-claim\`, and \`x-requires\` for routes that change other records.
+- A refused call says what is missing: \`route not allowed: PUT /api/home (the token lacks the claim home.update)\`.
+- Secrets are redacted from replies and every change is recorded in the admin audit log.
 - Never available to any token: sign-in, tokens, database export, import and restore, Google Drive settings, creating cron jobs or changing where they send, cron secrets, saving notification channels, and AI provider keys.
+
+## REST API
+
+A token made for the API calls the same routes directly:
+
+\`\`\`bash
+curl "${toAbsoluteSiteUrl('/api/projects')}" -H "Authorization: Bearer aiyu_agent_<token>"
+\`\`\`
+
+Only listed body fields are accepted. A missing claim, or a route no token may call, is \`403\`.
 
 ## Sandbox Globals
 
@@ -469,8 +474,8 @@ The script must evaluate to an \`async () => { ... }\` function. No network, fil
 - \`execute\`:
   - \`codemode.spec()\` — the same filtered OpenAPI 3.1 document.
   - \`codemode.request({ method, path, query, body })\` — calls an allow-listed internal \`/api/...\` route (path must start with \`/api/\` with no \`..\`, \`//\`, \`%\`, \`?\`, or \`#\`; pass query params via \`query\`).
-  - \`codemode.upload({ name, type, base64 })\` — (write on Resources) uploads a base64-encoded image; the address is in \`data\`.
-  - \`codemode.upload({ name, type, base64, to: "/api/admin/ai/generate", prompt })\` — (write on AI Core) captions an image instead.
+  - \`codemode.upload({ name, type, base64 })\` — (claim \`uploads.create\`) uploads a base64-encoded image; the address is in \`data\`.
+  - \`codemode.upload({ name, type, base64, to: "/api/admin/ai/generate", prompt })\` — (claim \`ai.caption.generate\`) captions an image instead.
 
 ## Limits
 
@@ -520,7 +525,7 @@ async () => {
 }
 \`\`\`
 
-### 3. Upload an image and create a draft post (\`execute\`, \`write\` scope)
+### 3. Upload an image and create a draft post (\`execute\`, claims \`uploads.create\`, \`blogs.create\`)
 
 \`\`\`js
 async () => {

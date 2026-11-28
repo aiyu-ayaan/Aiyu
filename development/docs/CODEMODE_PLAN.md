@@ -112,7 +112,7 @@ access.
 
 - New table `AgentToken` (new migration file; never edit `0001_init.sql`): hash, last 4, name, scope (`read` or
   `write`), expiry, created, last used. Add it to `db.rs` `TABLES`, and leave it out of backups.
-- Created and revoked on `/admin/mcp`, with a signed-in session only. Shown once.
+- Created and revoked on `/admin/tokens`, with a signed-in session only. Shown once.
 - The token works **only** on `/api/mcp`. It is not accepted by any other route.
 - For each `codemode.request` the parent:
   1. Validates the path: starts with `/api/`; no `..`, `//`, `%`, `?` or `#` (query goes in `query`).
@@ -130,11 +130,13 @@ access.
 
 "Never" means the catalog has no row, so no token of any scope can call it.
 
-**Permissions.** A token is `read`, `write`, or custom: a level per section (`read` < `write` < `admin`), stored in
-`AgentToken.permissions` (`0004_agent_token_permissions.sql`). `admin` rows are closed to `read` and `write` tokens.
-`also_writes` in `catalog.rs` names the extra sections GitHub sync and SEO fix need. Side effects that need no extra
-grant: deleting a project or app unlinks its children, publishing the resume writes the config, and the WebP
-migration rewrites references everywhere.
+**Permissions (since 2026-11-28).** A token holds claims, one for each catalog route (`claim` in `catalog.rs`, pinned
+by `server/tests/fixtures/claims.txt`), stored in `AgentToken.claims` with `channels` (`api`, `mcp`;
+`0005_agent_token_claims.sql`). `requires` names the extra claims GitHub sync and SEO fix need. The same tokens work on
+the REST API through `codemode/gateway.rs`, which replaces the rule below that a token works only on Code Mode.
+Tokens made earlier (`read`, `write`, section levels) expand to claims and stay MCP only. Side effects that need no
+extra claim: deleting a project or app unlinks its children, publishing the resume writes the config, and the WebP
+migration rewrites references everywhere. The table below shows the levels those older tokens use.
 
 | Admin section | Read | Write | Never |
 |---|---|---|---|
