@@ -120,7 +120,7 @@ MCP clients connect to ${toAbsoluteSiteUrl('/api/mcp')} (Streamable HTTP, same b
 Request body: \`{ "code": "async () => { ... }" }\`.
 Reply: \`{ "success": true, "result": ..., "logs": [], "truncated": false }\` (or \`{ "success": false, "error": "...", "logs": [] }\`).
 
-Code Mode tokens expire after 30 days, are \`read\` (default), \`write\`, or custom with a level per section, are accepted **only** on \`/api/codemode/*\` and \`/api/mcp\`, and are created/revoked on \`/admin/api-reference\`.
+Code Mode tokens expire after 30 days, are \`read\` (default), \`write\`, or custom with a level per section, are accepted **only** on \`/api/codemode/*\` and \`/api/mcp\`, and are created/revoked on \`/admin/mcp\`.
 
 - Agent skill: ${toAbsoluteSiteUrl('/.well-known/agent-skills/aiyu-codemode/SKILL.md')}
 - Authentication guide: ${toAbsoluteSiteUrl('/auth.md')}
@@ -293,12 +293,12 @@ export function getOAuthIssuerMetadata() {
         agent_auth: {
             enabled: true,
             registration_metadata: toAbsoluteSiteUrl('/auth.md'),
-            register_uri: toAbsoluteSiteUrl('/admin/api-reference'),
+            register_uri: toAbsoluteSiteUrl('/admin/mcp'),
             identity_types_supported: ['agent', 'admin'],
             credential_types_supported: ['bearer_token', 'session_cookie'],
             bearer_methods_supported: ['header'],
             claims_uri: toAbsoluteSiteUrl('/.well-known/oauth-protected-resource'),
-            revocation_uri: toAbsoluteSiteUrl('/admin/api-reference'),
+            revocation_uri: toAbsoluteSiteUrl('/admin/mcp'),
             documentation_uri: toAbsoluteSiteUrl('/docs/api'),
         },
     };
@@ -349,7 +349,7 @@ lives in the OAuth discovery documents linked below.
 Aiyu does not offer dynamic client registration. Agent bearer tokens are minted
 by the site owner in the admin panel:
 
-1. Owner opens ${toAbsoluteSiteUrl('/admin/api-reference')}.
+1. Owner opens ${toAbsoluteSiteUrl('/admin/mcp')}.
 2. Owner creates a **Code Mode agent token** (choosing a name and \`read\`,
    \`write\`, or a level per section; valid for 30 days, shown once) and shares it with the agent
    operator out of band.
@@ -371,7 +371,7 @@ MCP clients use ${toAbsoluteSiteUrl('/api/mcp')} with the same header. There is 
 
 ## Revocation
 
-Code Mode agent tokens and the blog API token are revoked on
+Code Mode agent tokens are revoked on ${toAbsoluteSiteUrl('/admin/mcp')}, the blog API token on
 ${toAbsoluteSiteUrl('/admin/api-reference')}. A revoked or expired token is
 rejected immediately.
 
@@ -471,7 +471,7 @@ Content-Type: application/json
 ## Authentication & Permissions
 
 - Tokens use the \`aiyu_agent_\` prefix, expire after **30 days**, and work **only** on \`/api/mcp\`, \`POST /api/codemode/search\` and \`POST /api/codemode/execute\`.
-- Tokens are minted and revoked on \`/admin/api-reference\` (see \`/auth.md\`).
+- Tokens are minted and revoked on \`/admin/mcp\` (see \`/auth.md\`).
 - \`read\` (default): read operations in every section, with secrets redacted.
 - \`write\`: read plus write operations and uploads in every section.
 - Custom: a level for each section, \`read\` < \`write\` < \`admin\`. Sections without a grant are closed. Only a custom token can hold \`admin\`, which covers: enable, rename, reschedule, run and delete cron jobs; test a saved notification channel; delete unreferenced uploads and convert images; revoke sessions; reset analytics.

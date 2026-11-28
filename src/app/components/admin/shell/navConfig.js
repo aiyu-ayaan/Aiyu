@@ -4,7 +4,7 @@ import {
     FaDatabase, FaTerminal, FaRobot, FaServer, FaHardDrive, FaCode,
     FaGoogle, FaClock, FaBell, FaChartLine, FaMagnifyingGlass,
     FaShieldHalved, FaGauge, FaWandMagicSparkles,
-    FaGear, FaFileLines, FaShareFromSquare, FaDesktop, FaScaleBalanced,
+    FaGear, FaPlug, FaFileLines, FaShareFromSquare, FaDesktop, FaScaleBalanced,
 } from "react-icons/fa6";
 
 /**
@@ -86,7 +86,8 @@ export const NAV_GROUPS = [
         label: "Developer",
         items: [
             { label: "AI Core", description: "Neural settings", icon: FaRobot, path: "/admin/ai", accent: "cyan" },
-            { label: "API Reference", description: "Docs & tokens", icon: FaCode, path: "/admin/api-reference", accent: "fuchsia" },
+            { label: "MCP", description: "Agent access & setup", icon: FaPlug, path: "/admin/mcp", accent: "violet" },
+            { label: "API Reference", description: "REST docs & blog token", icon: FaCode, path: "/admin/api-reference", accent: "fuchsia" },
         ],
     },
 ];

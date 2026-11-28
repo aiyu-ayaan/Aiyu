@@ -39,7 +39,7 @@ Responses are compressed (brotli, gzip; zips, PDFs, fonts and video are skipped)
 - `POST /api/blogs` and the AI Hub writes (including `/api/ai/layout` and `/api/ai/seed`) also accept
   `Authorization: Bearer <token>`, the blog API token.
 - `POST /api/codemode/search` and `POST /api/codemode/execute` accept **only** a scoped Code Mode agent token
-  (`Authorization: Bearer aiyu_agent_...`, created on `/admin/api-reference` via `GET/POST /api/admin/codemode/tokens`
+  (`Authorization: Bearer aiyu_agent_...`, created on `/admin/mcp` via `GET/POST /api/admin/codemode/tokens`
   and revoked via `DELETE /api/admin/codemode/tokens/{id}`). Agent tokens are rejected on every other route. A token is `read`,
   `write`, or custom (`read`, `write` or `admin` per catalog section); changes are allow-listed per catalog row and
   recorded in `AuditLog`.

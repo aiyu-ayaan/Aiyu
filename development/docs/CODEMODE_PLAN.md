@@ -113,7 +113,7 @@ access.
 
 - New table `AgentToken` (new migration file; never edit `0001_init.sql`): hash, last 4, name, scope (`read` or
   `write`), expiry, created, last used. Add it to `db.rs` `TABLES`, and leave it out of backups.
-- Created and revoked on `/admin/api-reference`, with a signed-in session only. Shown once.
+- Created and revoked on `/admin/mcp`, with a signed-in session only. Shown once.
 - The token works **only** on `/api/codemode/*`. It is not accepted by any other route.
 - For each `codemode.request` the parent:
   1. Validates the path: starts with `/api/`; no `..`, `//`, `%`, `?` or `#` (query goes in `query`).

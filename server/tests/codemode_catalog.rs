@@ -314,7 +314,8 @@ fn every_admin_section_in_nav_config_has_at_least_one_catalog_row() {
 
     let missing: Vec<&String> = nav_paths
         .iter()
-        .filter(|p| !covered.contains(p.as_str()))
+        // The MCP page only manages access tokens, which no token may reach.
+        .filter(|p| *p != "/admin/mcp" && !covered.contains(p.as_str()))
         .collect();
     assert!(
         missing.is_empty(),
