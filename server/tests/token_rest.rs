@@ -396,3 +396,20 @@ async fn an_address_over_the_failure_limit_is_refused_before_the_token_is_looked
     let (status, _) = call(&app, &auth, "GET", "/api/projects", "application/json", String::new(), 211).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn revoked_and_expired_tokens_are_refused() {
+    let app = test_app().await;
+    for column in ["revokedAt", "expiresAt"] {
+        let auth = api_token(&app, &["projects.list"]).await;
+        let (status, _) = send(&app, &auth, "GET", "/api/projects", None).await;
+        assert_eq!(status, StatusCode::OK);
+        sqlx::query(&format!(r#"UPDATE "AgentToken" SET "{column}" = $1"#))
+            .bind(Stamp(Utc::now().naive_utc() - TimeDelta::seconds(1)))
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        let (status, body) = send(&app, &auth, "GET", "/api/projects", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{column}: {body}");
+    }
+}
