@@ -108,19 +108,16 @@ Each of the four AI Hub sections is independently CRUD-able. Writes (POST/PUT/DE
 
 Admin routes under /api/admin require the site's session cookie. Agents can discover the protected resource metadata at /.well-known/oauth-protected-resource and credential rules at ${toAbsoluteSiteUrl('/auth.md')}.
 
-## Code Mode (Agent Sandbox)
+## Code Mode (MCP)
 
-AI agents can inspect and call allow-listed admin APIs through two HTTP endpoints using a scoped Code Mode agent token (\`Authorization: Bearer aiyu_agent_...\`):
+AI agents manage the site through one MCP server at ${toAbsoluteSiteUrl('/api/mcp')} (Streamable HTTP) using an agent token (\`Authorization: Bearer aiyu_agent_...\`). It has two tools, each taking \`{ "code": "async () => { ... }" }\`:
 
-- \`POST /api/codemode/search\` — Runs a short JavaScript async arrow function in an isolated sandbox with \`codemode.spec()\` (the OpenAPI 3.1 document filtered to the operations the token grants).
-- \`POST /api/codemode/execute\` — Runs a short JavaScript async arrow function with \`codemode.spec()\`, \`codemode.request({ method, path, query, body })\`, and \`codemode.upload({ name, type, base64, to?, prompt? })\`.
+- \`search\` — runs the function in an isolated sandbox with \`codemode.spec()\` (the OpenAPI 3.1 document filtered to the operations the token grants).
+- \`execute\` — also gives \`codemode.request({ method, path, query, body })\` and \`codemode.upload({ name, type, base64, to?, prompt? })\`.
 
-MCP clients connect to ${toAbsoluteSiteUrl('/api/mcp')} (Streamable HTTP, same bearer token) and get the same two operations as the tools \`search\` and \`execute\`.
+A tool result is \`{ "success": true, "result": ..., "logs": [], "truncated": false }\` (or \`{ "success": false, "error": "...", "logs": [] }\`).
 
-Request body: \`{ "code": "async () => { ... }" }\`.
-Reply: \`{ "success": true, "result": ..., "logs": [], "truncated": false }\` (or \`{ "success": false, "error": "...", "logs": [] }\`).
-
-Code Mode tokens expire after 30 days, are \`read\` (default), \`write\`, or custom with a level per section, are accepted **only** on \`/api/codemode/*\` and \`/api/mcp\`, and are created/revoked on \`/admin/mcp\`.
+Code Mode tokens expire after 30 days, are \`read\` (default), \`write\`, or custom with a level per section, are accepted **only** on \`/api/mcp\`, and are created/revoked on \`/admin/mcp\`.
 
 - Agent skill: ${toAbsoluteSiteUrl('/.well-known/agent-skills/aiyu-codemode/SKILL.md')}
 - Authentication guide: ${toAbsoluteSiteUrl('/auth.md')}
@@ -322,10 +319,9 @@ lives in the OAuth discovery documents linked below.
 - **Public reads** — All \`GET\` endpoints under \`/api\` are open. No credential
   is required. Start here; most portfolio content is readable without auth.
 - **Code Mode agent tokens** — Scoped bearer tokens (\`aiyu_agent_...\`) for
-  \`POST /api/codemode/search\` and \`POST /api/codemode/execute\`. Tokens expire
-  after **30 days**, are \`read\` (default), \`write\`, or custom (no access,
-  read, write or admin for each section), and are
-  accepted **only** on \`/api/codemode/*\` (rejected with \`401\` on every other
+  the MCP server at \`/api/mcp\`. Tokens expire after **30 days**, are \`read\`
+  (default), \`write\`, or custom (no access, read, write or admin for each
+  section), and are accepted **only** there (rejected with \`401\` on every other
   route). Writes made through Code Mode are recorded in the admin audit log.
 - **Blog / AI Hub API token** — Legacy single bearer token for \`POST /api/blogs\`
   and write endpoints (\`POST\`/\`PUT\`/\`DELETE\`) under \`/api/ai/*\`.
@@ -340,7 +336,7 @@ lives in the OAuth discovery documents linked below.
 ## Credential Types
 
 - \`bearer_token\` — Presented as \`Authorization: Bearer <token>\`. Use a
-  Code Mode agent token (\`aiyu_agent_...\`) for \`/api/codemode/*\`, or the
+  Code Mode agent token (\`aiyu_agent_...\`) for \`/api/mcp\`, or the
   blog API token for direct \`/api/blogs\` and \`/api/ai/*\` writes.
 - \`session_cookie\` — Interactive admin sessions only.
 
@@ -353,21 +349,12 @@ by the site owner in the admin panel:
 2. Owner creates a **Code Mode agent token** (choosing a name and \`read\`,
    \`write\`, or a level per section; valid for 30 days, shown once) and shares it with the agent
    operator out of band.
-3. The agent calls \`POST /api/codemode/search\` or \`POST /api/codemode/execute\`
-   with the token:
-
-   \`\`\`http
-   POST ${base}/api/codemode/search
-   Authorization: Bearer aiyu_agent_<token>
-   Content-Type: application/json
-
-   { "code": "async () => Object.keys(codemode.spec().paths)" }
-   \`\`\`
+3. The operator adds ${toAbsoluteSiteUrl('/api/mcp')} to their MCP client as a
+   Streamable HTTP server with the header
+   \`Authorization: Bearer aiyu_agent_<token>\`. There is no OAuth flow for it.
 
 See the \`aiyu-codemode\` skill (${toAbsoluteSiteUrl('/.well-known/agent-skills/aiyu-codemode/SKILL.md')})
 and ${toAbsoluteSiteUrl('/docs/api')} for sandbox globals, limits, and examples.
-
-MCP clients use ${toAbsoluteSiteUrl('/api/mcp')} with the same header. There is no OAuth flow for it: configure the token in the client.
 
 ## Revocation
 
@@ -452,25 +439,18 @@ claude mcp add --transport http --scope user aiyu ${toAbsoluteSiteUrl('/api/mcp'
 agy mcp add --type http --header "Authorization: Bearer aiyu_agent_<token>" aiyu ${toAbsoluteSiteUrl('/api/mcp')}
 \`\`\`
 
-Streamable HTTP, stateless, tools \`search\` and \`execute\` with one argument, \`code\`. Without MCP, use the endpoints below.
+Streamable HTTP, stateless. There is no other way to use an agent token.
 
-## Endpoints
+## Tools
 
-\`\`\`http
-POST /api/codemode/search
-POST /api/codemode/execute
-Authorization: Bearer aiyu_agent_<token>
-Content-Type: application/json
+\`search\` and \`execute\` take one argument, \`code\`: a JavaScript \`async () => { ... }\` function.
 
-{ "code": "async () => { ... }" }
-\`\`\`
-
-- Reply on success: \`{ "success": true, "result": <value>, "logs": [...], "truncated": false }\`
-- Reply on error: \`{ "success": false, "error": "<message>", "logs": [...] }\`
+- Result on success: \`{ "success": true, "result": <value>, "logs": [...], "truncated": false }\`
+- Result on error (also marked as a tool error): \`{ "success": false, "error": "<message>", "logs": [...] }\`
 
 ## Authentication & Permissions
 
-- Tokens use the \`aiyu_agent_\` prefix, expire after **30 days**, and work **only** on \`/api/mcp\`, \`POST /api/codemode/search\` and \`POST /api/codemode/execute\`.
+- Tokens use the \`aiyu_agent_\` prefix, expire after **30 days**, and work **only** on \`/api/mcp\`.
 - Tokens are minted and revoked on \`/admin/mcp\` (see \`/auth.md\`).
 - \`read\` (default): read operations in every section, with secrets redacted.
 - \`write\`: read plus write operations and uploads in every section.
@@ -484,9 +464,9 @@ Content-Type: application/json
 
 The script must evaluate to an \`async () => { ... }\` function. No network, filesystem, environment, timers, \`fetch\`, \`process\`, or \`require\` exist inside the sandbox.
 
-- \`POST /api/codemode/search\`:
+- \`search\`:
   - \`codemode.spec()\` — returns the OpenAPI 3.1 JSON document filtered to the operations your token grants.
-- \`POST /api/codemode/execute\`:
+- \`execute\`:
   - \`codemode.spec()\` — the same filtered OpenAPI 3.1 document.
   - \`codemode.request({ method, path, query, body })\` — calls an allow-listed internal \`/api/...\` route (path must start with \`/api/\` with no \`..\`, \`//\`, \`%\`, \`?\`, or \`#\`; pass query params via \`query\`).
   - \`codemode.upload({ name, type, base64 })\` — (write on Resources) uploads a base64-encoded image; the address is in \`data\`.
@@ -501,8 +481,8 @@ The script must evaluate to an \`async () => { ... }\` function. No network, fil
 | Child process memory | 128 MB |
 | \`codemode.request\` calls per run | 50 |
 | Router reply size per request | 2 MB |
-| Concurrent runs | 2 (HTTP 429 when full) |
-| Rate limit | 30 runs / minute / IP |
+| Concurrent runs | 2 (a third is refused) |
+| Rate limit | 90 MCP requests / minute / IP |
 | Output size | 24,000 characters (then \`--- TRUNCATED ---\`) |
 
 ## Linking Projects, Apps and Legal pages
@@ -514,7 +494,7 @@ The script must evaluate to an \`async () => { ... }\` function. No network, fil
 
 ## Examples
 
-### 1. Search the scope-filtered OpenAPI catalog (\`/api/codemode/search\`)
+### 1. Search the scope-filtered OpenAPI catalog (\`search\`)
 
 \`\`\`js
 async () => {
@@ -525,7 +505,7 @@ async () => {
 }
 \`\`\`
 
-### 2. Read draft blog posts (\`/api/codemode/execute\`)
+### 2. Read draft blog posts (\`execute\`)
 
 \`\`\`js
 async () => {
@@ -540,7 +520,7 @@ async () => {
 }
 \`\`\`
 
-### 3. Upload an image and create a draft post (\`/api/codemode/execute\`, \`write\` scope)
+### 3. Upload an image and create a draft post (\`execute\`, \`write\` scope)
 
 \`\`\`js
 async () => {
@@ -567,7 +547,7 @@ async () => {
 const AGENT_SKILL_DESCRIPTIONS = {
     'aiyu-api-discovery': 'Discover and consume Aiyu public portfolio APIs.',
     'aiyu-site-navigation': 'Navigate Aiyu portfolio pages and browser-exposed tools.',
-    'aiyu-codemode': 'Query and mutate allow-listed Aiyu admin APIs via Code Mode (MCP at /api/mcp, or POST /api/codemode/search and POST /api/codemode/execute).',
+    'aiyu-codemode': 'Query and mutate allow-listed Aiyu admin APIs via Code Mode, an MCP server at /api/mcp with search and execute tools.',
 };
 
 export function getAgentSkillsIndex() {

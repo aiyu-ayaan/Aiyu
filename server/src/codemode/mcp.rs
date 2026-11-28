@@ -1,5 +1,5 @@
-//! Code Mode over the Model Context Protocol (`/api/mcp`, Streamable HTTP): two tools, `search` and `execute`, that
-//! run the same sandbox as `/api/codemode/*` with the same agent token. Stateless: no sessions are kept.
+//! Code Mode over the Model Context Protocol (`/api/mcp`, Streamable HTTP), the only way in for agent tokens: two
+//! tools, `search` and `execute`, that run a script in the sandbox. Stateless: no sessions are kept.
 
 use std::sync::Arc;
 

@@ -1,5 +1,7 @@
 //! Phase 3 (Tokens & read `execute`) integration tests for Code Mode.
 
+mod common;
+
 use aiyu_server::{
     AppState,
     codemode::{
@@ -312,20 +314,10 @@ async fn token_crud_30_day_expiry_no_hash_and_excluded_from_backup() {
     assert_eq!(status, StatusCode::OK, "body: {revoked}");
     assert_eq!(revoked["success"], json!(true));
 
-    // Revoked token gets 401 on both search and execute.
+    // A revoked token gets 401.
     let auth = format!("Bearer {raw_token}");
-    for endpoint in ["/api/codemode/search", "/api/codemode/execute"] {
-        let (st, _, _) = send(
-            &app.router,
-            "POST",
-            endpoint,
-            "127.0.2.2",
-            &[("authorization", &auth)],
-            Some(json!({ "code": "async () => 1" })),
-        )
-        .await;
-        assert_eq!(st, StatusCode::UNAUTHORIZED, "revoked token must get 401 on {endpoint}");
-    }
+    let (st, _) = common::run_tool(&app.router, "127.0.2.2", &[("authorization", &auth)], "search", "async () => 1").await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "revoked token must get 401");
 }
 
 #[tokio::test]
@@ -349,25 +341,15 @@ async fn expired_malformed_and_cookie_auth_refused_and_agent_token_refused_on_no
     .unwrap();
     let expired_auth = format!("Bearer {expired_token}");
 
-    // Expired, malformed, and admin-cookie-only calls get 401 on /api/codemode/{search,execute}.
-    for endpoint in ["/api/codemode/search", "/api/codemode/execute"] {
-        for headers in [
-            vec![("authorization", expired_auth.as_str())],
-            vec![("authorization", "Bearer not-a-valid-token")],
-            vec![("authorization", "Bearer aiyu_agent_1234")],
-            vec![("cookie", app.admin_cookie.as_str())],
-        ] {
-            let (st, _, _) = send(
-                &app.router,
-                "POST",
-                endpoint,
-                "127.0.3.1",
-                &headers,
-                Some(json!({ "code": "async () => 1" })),
-            )
-            .await;
-            assert_eq!(st, StatusCode::UNAUTHORIZED, "expected 401 on {endpoint} with {headers:?}");
-        }
+    // Expired, malformed, and admin-cookie-only calls get 401.
+    for headers in [
+        vec![("authorization", expired_auth.as_str())],
+        vec![("authorization", "Bearer not-a-valid-token")],
+        vec![("authorization", "Bearer aiyu_agent_1234")],
+        vec![("cookie", app.admin_cookie.as_str())],
+    ] {
+        let (st, _) = common::run_tool(&app.router, "127.0.3.1", &headers, "search", "async () => 1").await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED, "expected 401 with {headers:?}");
     }
 
     // Valid agent token MUST get 401 on normal admin routes.
@@ -426,15 +408,8 @@ async fn execute_reads_through_router_redacts_all_secrets_and_refuses_bad_paths_
         return { blogs, config, crons, notif, sessions, prompt };
     }"#;
 
-    let (status, body, raw) = send(
-        &app.router,
-        "POST",
-        "/api/codemode/execute",
-        "127.0.4.1",
-        &[("authorization", &auth)],
-        Some(json!({ "code": code })),
-    )
-    .await;
+    let (status, body) = common::run_tool(&app.router, "127.0.4.1", &[("authorization", &auth)], "execute", &code).await;
+    let raw = body.to_string();
     assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(body["success"], json!(true), "body: {body}");
 
@@ -482,6 +457,7 @@ async fn execute_reads_through_router_redacts_all_secrets_and_refuses_bad_paths_
         const cases = [
             { method: "POST", path: "/api/codemode/search", body: { code: "async () => 1" } },
             { method: "POST", path: "/api/codemode/execute", body: { code: "async () => 1" } },
+            { method: "POST", path: "/api/mcp" },
             { method: "GET", path: "/api/blogs/../config" },
             { method: "GET", path: "/api//blogs" },
             { method: "GET", path: "/api/blogs/%2e%2e" },
@@ -501,15 +477,7 @@ async fn execute_reads_through_router_redacts_all_secrets_and_refuses_bad_paths_
         }
         return results;
     }"#;
-    let (status, body, _) = send(
-        &app.router,
-        "POST",
-        "/api/codemode/execute",
-        "127.0.4.2",
-        &[("authorization", &auth)],
-        Some(json!({ "code": bad_calls_code })),
-    )
-    .await;
+    let (status, body) = common::run_tool(&app.router, "127.0.4.2", &[("authorization", &auth)], "execute", &bad_calls_code).await;
     assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(body["success"], json!(true), "body: {body}");
     for item in body["result"].as_array().unwrap() {
@@ -518,7 +486,7 @@ async fn execute_reads_through_router_redacts_all_secrets_and_refuses_bad_paths_
 }
 
 #[tokio::test]
-async fn client_ip_is_forwarded_and_codemode_rate_limit_is_30_per_minute_per_ip() {
+async fn client_ip_is_forwarded_and_mcp_rate_limit_is_90_per_minute_per_ip() {
     let app = test_app().await;
     let (token, _) = create_agent_token(&app, "Rate Limit Tester", "read").await;
     let auth = format!("Bearer {token}");
@@ -539,79 +507,30 @@ async fn client_ip_is_forwarded_and_codemode_rate_limit_is_30_per_minute_per_ip(
             }}"#
         )
     };
-    let (st1, b1, _) = send(
-        &app.router,
-        "POST",
-        "/api/codemode/execute",
-        "10.88.0.1",
-        &[("authorization", &auth)],
-        Some(json!({ "code": call_n(50) })),
-    )
-    .await;
+    let (st1, b1) = common::run_tool(&app.router, "10.88.0.1", &[("authorization", &auth)], "execute", &call_n(50)).await;
     assert_eq!(st1, StatusCode::OK, "b1: {b1}");
     assert_eq!(b1["result"]["ok"], json!(50));
 
-    let (st2, b2, _) = send(
-        &app.router,
-        "POST",
-        "/api/codemode/execute",
-        "10.88.0.1",
-        &[("authorization", &auth)],
-        Some(json!({ "code": call_n(15) })),
-    )
-    .await;
+    let (st2, b2) = common::run_tool(&app.router, "10.88.0.1", &[("authorization", &auth)], "execute", &call_n(15)).await;
     assert_eq!(st2, StatusCode::OK, "b2: {b2}");
     assert_eq!(b2["result"]["ok"], json!(10));
     assert_eq!(b2["result"]["limited"], json!(5));
 
     // Different caller IP has its own independent bucket.
-    let (st3, b3, _) = send(
-        &app.router,
-        "POST",
-        "/api/codemode/execute",
-        "10.88.0.2",
-        &[("authorization", &auth)],
-        Some(json!({ "code": call_n(3) })),
-    )
-    .await;
+    let (st3, b3) = common::run_tool(&app.router, "10.88.0.2", &[("authorization", &auth)], "execute", &call_n(3)).await;
     assert_eq!(st3, StatusCode::OK, "b3: {b3}");
     assert_eq!(b3["result"]["ok"], json!(3));
     assert_eq!(b3["result"]["limited"], json!(0));
 
-    // 2. /api/codemode/* itself enforces 30 runs/minute per IP.
-    // Send 30 lightweight invalid-body requests from 10.99.0.1 (400, no child spawn), then assert 31st is 429.
-    for i in 0..30 {
-        let (st, _, _) = send(
-            &app.router,
-            "POST",
-            "/api/codemode/search",
-            "10.99.0.1",
-            &[("authorization", &auth)],
-            Some(json!({ "code": "" })),
-        )
-        .await;
-        assert_eq!(st, StatusCode::BAD_REQUEST, "request {i} should pass rate limit and fail validation");
+    // 2. /api/mcp itself allows 90 requests a minute per IP. An empty script spawns no child.
+    for i in 0..90 {
+        let (st, body) = common::run_tool(&app.router, "10.99.0.1", &[("authorization", &auth)], "search", "").await;
+        assert_eq!(st, StatusCode::OK, "request {i} should pass the rate limit: {body}");
     }
-    let (st_limited, _, _) = send(
-        &app.router,
-        "POST",
-        "/api/codemode/search",
-        "10.99.0.1",
-        &[("authorization", &auth)],
-        Some(json!({ "code": "" })),
-    )
-    .await;
-    assert_eq!(st_limited, StatusCode::TOO_MANY_REQUESTS, "31st request in 1 min must get 429");
+    let (st_limited, _) = common::run_tool(&app.router, "10.99.0.1", &[("authorization", &auth)], "search", "").await;
+    assert_eq!(st_limited, StatusCode::TOO_MANY_REQUESTS, "91st request in 1 min must get 429");
 
     // Different IP is unaffected.
-    let (st_other, _, _) = send(
-        &app.router,
-        "POST",
-        "/api/codemode/search",
-        "10.99.0.2",
-        &[("authorization", &auth)],
-        Some(json!({ "code": "" })),
-    )
-    .await;
-    assert_eq!(st_other, StatusCode::BAD_REQUEST, "other IP should not be rate limited");
+    let (st_other, _) = common::run_tool(&app.router, "10.99.0.2", &[("authorization", &auth)], "search", "").await;
+    assert_eq!(st_other, StatusCode::OK, "other IP should not be rate limited");
 }

@@ -2,13 +2,15 @@
 //!
 //! Spawns the real `aiyu-server codemode-sandbox` child binary (`CARGO_BIN_EXE_aiyu-server`)
 //! and verifies:
-//! - `POST /api/codemode/search` auth, async arrow execution, `codemode.spec()`, and `console.*` capture.
+//! - the `search` tool: auth, async arrow execution, `codemode.spec()`, and `console.*` capture.
 //! - `codemode.request` is `undefined` in `search` mode.
 //! - Infinite loop killed by wall-clock timeout; parent stays responsive.
 //! - Large allocation fails under `RLIMIT_AS`; parent stays responsive.
 //! - No `fetch`, `process`, `require`, `import`, file, or env access.
-//! - Script > 64 KB rejected; output > 24,000 chars truncated with `--- TRUNCATED ---`; concurrency > 2 returns 429.
+//! - Script > 64 KB rejected; output > 24,000 chars truncated with `--- TRUNCATED ---`; concurrency > 2 is refused.
 //! - Execute IPC hook enforces max 50 requests/run and max 2 MB reply size.
+
+mod common;
 
 use aiyu_server::{
     AppState,
@@ -23,17 +25,10 @@ use aiyu_server::{
     db::{self, Stamp},
     router,
 };
-use axum::{
-    Router,
-    body::Body,
-    extract::ConnectInfo,
-    http::{Request, StatusCode, header},
-};
+use axum::{Router, http::StatusCode};
 use chrono::{TimeDelta, Utc};
-use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::{
-    net::SocketAddr,
     path::PathBuf,
     sync::{
         Arc,
@@ -41,7 +36,6 @@ use std::{
     },
     time::Duration,
 };
-use tower::ServiceExt;
 
 const BIN: &str = env!("CARGO_BIN_EXE_aiyu-server");
 
@@ -110,22 +104,8 @@ async fn test_app(timeout: Duration) -> TestApp {
 }
 
 async fn post_search(app: &Router, auth: Option<&str>, ip: &str, body: Value) -> (StatusCode, Value) {
-    let mut builder = Request::builder()
-        .method("POST")
-        .uri("/api/codemode/search")
-        .header(header::CONTENT_TYPE, "application/json");
-    if let Some(a) = auth {
-        builder = builder.header(header::AUTHORIZATION, a);
-    }
-    let mut req = builder.body(Body::from(body.to_string())).unwrap();
-    req.extensions_mut()
-        .insert(ConnectInfo(SocketAddr::from((ip.parse::<std::net::IpAddr>().unwrap(), 43210))));
-
-    let resp = app.clone().oneshot(req).await.unwrap();
-    let status = resp.status();
-    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-    let json = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({ "raw": String::from_utf8_lossy(&bytes) }));
-    (status, json)
+    let headers: Vec<(&str, &str)> = auth.map(|a| ("authorization", a)).into_iter().collect();
+    common::run_tool(app, ip, &headers, "search", body["code"].as_str().unwrap()).await
 }
 
 #[tokio::test]
@@ -267,11 +247,12 @@ async fn sandbox_exposes_no_io_env_or_module_loading() {
 async fn script_size_limit_output_truncation_and_concurrency_cap() {
     let app = test_app(Duration::from_secs(5)).await;
 
-    // 1. Script > 64 KB rejected with 400.
+    // 1. Script > 64 KB rejected.
     let huge_code = format!("async () => '{}'", "a".repeat(MAX_SCRIPT_BYTES + 10));
     let (status, body) = post_search(&app.router, Some(&app.auth), "127.0.0.14", json!({ "code": huge_code })).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "body: {body}");
+    assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(body["success"], json!(false));
+    assert!(body["error"].as_str().unwrap().contains("64 KB"), "{body}");
 
     // 2. Output > 24,000 chars truncated with marker and truncated: true.
     let big_out = r#"async () => "z".repeat(30000)"#;
@@ -283,7 +264,7 @@ async fn script_size_limit_output_truncation_and_concurrency_cap() {
     assert!(text.ends_with(TRUNCATION_MARKER), "missing truncation marker");
     assert!(text.chars().count() <= MAX_OUTPUT_CHARS + TRUNCATION_MARKER.chars().count());
 
-    // 3. Concurrency > 2 returns 429.
+    // 3. A third concurrent run is refused.
     let slow_app = test_app(Duration::from_millis(800)).await;
     let r1 = slow_app.router.clone();
     let r2 = slow_app.router.clone();
@@ -306,8 +287,8 @@ async fn script_size_limit_output_truncation_and_concurrency_cap() {
         json!({ "code": "async () => 123" }),
     )
     .await;
-    assert_eq!(status3, StatusCode::TOO_MANY_REQUESTS, "3rd concurrent run must get 429: {body3}");
-    assert_eq!(body3["success"], json!(false));
+    assert_eq!(status3, StatusCode::OK, "{body3}");
+    assert!(body3["error"].as_str().is_some_and(|e| e.contains("Too many concurrent")), "3rd concurrent run: {body3}");
 
     let _ = h1.await;
     let _ = h2.await;

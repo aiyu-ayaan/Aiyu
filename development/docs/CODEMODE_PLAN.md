@@ -24,7 +24,7 @@ plan ports the *pattern* to Rust and does not use the Cloudflare package. No Clo
 
 | Cloudflare | This plan |
 |---|---|
-| `search` and `execute` MCP tools | `POST /api/codemode/search`, `POST /api/codemode/execute` (or MCP, decision 1) |
+| `search` and `execute` MCP tools | the same two MCP tools at `/api/mcp` |
 | Dynamic Worker sandbox | embedded JavaScript engine in a child process |
 | `codemode.spec()`, `codemode.request()` | the same two names and request shape |
 | token kept in the host `request` function | token kept in the server process |
@@ -36,23 +36,21 @@ The agent writes JavaScript. "Rust only" covers the server, not the scripts the 
 
 | | Approach | Trade-off |
 |---|---|---|
-| **A (proposed)** | Native Rust, two HTTP endpoints | No MCP at all. Claude Desktop, Claude Code and other MCP clients cannot connect as tools; agents call HTTP, guided by a published skill. |
-| B | Native Rust, `search` and `execute` as MCP tools | Closest to Cloudflare Code Mode, which is itself served over MCP. Works in MCP clients. Adds a small JSON-RPC layer. |
+| A (first built, removed) | Native Rust, two HTTP endpoints | No MCP at all. Claude Desktop, Claude Code and other MCP clients cannot connect as tools; agents call HTTP, guided by a published skill. |
+| **B (current)** | Native Rust, `search` and `execute` as MCP tools | Closest to Cloudflare Code Mode, which is itself served over MCP. Works in MCP clients. Adds a small JSON-RPC layer. |
 | C | Cloudflare Worker with `@cloudflare/codemode` | The official SDK, but TypeScript, paid plan, second deployment. Rejected: not Rust. |
 
 ## API
 
-```http
-POST /api/codemode/search
-POST /api/codemode/execute
-Authorization: Bearer aiyu_agent_…
-Content-Type: application/json
+MCP over Streamable HTTP, `Authorization: Bearer aiyu_agent_…`. Two tools, `search` and `execute`, each with one
+argument: `{ "code": "async () => { … }" }`.
 
-{ "code": "async () => { … }" }
+```http
+POST /api/mcp
 ```
 
-Reply: `{ "success": true, "result": …, "logs": [], "truncated": false }`.
-Errors: `{ "success": false, "error": "…", "logs": [] }`.
+Tool result: `{ "success": true, "result": …, "logs": [], "truncated": false }`.
+Errors (marked as tool errors): `{ "success": false, "error": "…", "logs": [] }`.
 
 Inside the sandbox:
 
@@ -77,7 +75,8 @@ The response shape in the example is illustrative; the catalog (phase 1) records
 
 | File | Job |
 |---|---|
-| `server/src/codemode/mod.rs` | the two routes, limits, audit |
+| `server/src/codemode/mod.rs` | the two runs, request dispatch, audit |
+| `server/src/codemode/mcp.rs` | the MCP endpoint and its two tools |
 | `server/src/codemode/catalog.rs` | the allow list: method, path pattern, scope, section, summary, parameters, allowed body fields, redactions. Generates the OpenAPI document |
 | `server/src/codemode/sandbox.rs` | child process, JavaScript engine, message protocol |
 | `server/src/codemode/token.rs` | agent tokens |
@@ -114,11 +113,11 @@ access.
 - New table `AgentToken` (new migration file; never edit `0001_init.sql`): hash, last 4, name, scope (`read` or
   `write`), expiry, created, last used. Add it to `db.rs` `TABLES`, and leave it out of backups.
 - Created and revoked on `/admin/mcp`, with a signed-in session only. Shown once.
-- The token works **only** on `/api/codemode/*`. It is not accepted by any other route.
+- The token works **only** on `/api/mcp`. It is not accepted by any other route.
 - For each `codemode.request` the parent:
   1. Validates the path: starts with `/api/`; no `..`, `//`, `%`, `?` or `#` (query goes in `query`).
   2. Matches method and path against the catalog and the token's scope. No match means refused. A catalog row can
-     never point at `/api/codemode/*`, so a script cannot start another run.
+     never point at Code Mode itself, so a script cannot start another run.
   3. Rejects any body field the row does not list.
   4. Calls the real router in process (`tower::ServiceExt::oneshot`) with the caller's client address and a header
      holding a random per-process secret that `require_session` accepts. Handlers, validation and rate limits stay
@@ -192,7 +191,7 @@ Each phase ends with `cargo test` passing.
 2. **Sandbox and `search`.** Engine spike, child process, limits, `search`.
    Tests: infinite loop is killed; large allocation fails; no `fetch`, `process` or `require`.
 3. **Tokens and read `execute`.** Migration, token panel, host request path, rate limit in `limited_api()`.
-   Tests: bad paths refused; an inbound internal header is ignored; `/api/codemode/*` is not callable from a script; read token cannot write; agent token gets 401 on every normal route; revoked and expired
+   Tests: bad paths refused; an inbound internal header is ignored; Code Mode is not callable from a script; read token cannot write; agent token gets 401 on every normal route; revoked and expired
    tokens refused.
 4. **Writes.** Write rows, audit entries, uploads as `codemode.upload({ name, type, base64 })` (the host builds the
    multipart request).
@@ -204,7 +203,7 @@ Each phase ends with `cargo test` passing.
 
 1. **Transport:** Approach B since 2026-11-28, at the owner's request: `search` and `execute` as MCP tools at `/api/mcp`
    (`codemode/mcp.rs`, official `rmcp` SDK, stateless Streamable HTTP). The Approach A endpoints
-   (`POST /api/codemode/search` and `execute`) remain and share the same code.
+   (`POST /api/codemode/search` and `execute`) were removed the same day, also at the owner's request.
 2. **Engine:** `boa_engine` 0.22 with `IdleModuleLoader`, running in the hidden `aiyu-server codemode-sandbox` child process.
 3. **Catalog:** allow-listed rows (`read`, `write` and 9 `admin`) covering every admin section, with strict body-field allow lists on writes and explicit redactions on reads.
 4. **Default token expiry:** 30 days, stored in `AgentToken` (`server/migrations/0002_agent_tokens.sql`, excluded from backup exports).

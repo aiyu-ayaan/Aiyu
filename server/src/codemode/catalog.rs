@@ -222,7 +222,7 @@ const SESSIONS_REDACTIONS: &[&str] = &["sessions[].jti"];
 /// The allow list. Deny by default: any route not listed here is refused. `Scope::Admin` rows are reached only by a
 /// token that grants that level for the section. Never listed, at any level: auth, agent and blog tokens, export and
 /// import, Google Drive settings, restore and delete, creating cron jobs or editing where they send (templates can
-/// read secrets), cron env and preview, saving notification channels, AI provider keys, and `/api/codemode/*`.
+/// read secrets), cron env and preview, saving notification channels, AI provider keys, and Code Mode itself.
 #[rustfmt::skip]
 pub const CATALOG: &[CatalogEntry] = &[
     // Dashboard

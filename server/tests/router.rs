@@ -35,6 +35,8 @@ async fn unknown_paths_and_methods_are_refused() {
         ("GET", "/no/such/page", 404), ("POST", "/no-such-page", 404), ("PUT", "/api/admin/storage", 405), ("POST", "/blogs", 405),
         // `/api/mcp` is Code Mode and needs an agent token; the rest of the removed MCP surface stays gone.
         ("GET", "/api/mcp", 401), ("POST", "/api/mcp", 401), ("GET", "/api/admin/mcp/config", 404),
+        // The plain Code Mode endpoints are gone: MCP is the only way in.
+        ("POST", "/api/codemode/search", 404), ("POST", "/api/codemode/execute", 404),
         ("POST", "/api/admin/mcp/token", 404), ("GET", "/.well-known/mcp/server-card.json", 404),
         // The web build is missing here.
         ("GET", "/", 503),

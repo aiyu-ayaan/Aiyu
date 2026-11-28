@@ -6,15 +6,12 @@ pub mod sandbox;
 pub mod token;
 
 use axum::{
-    Json,
     body::Body,
-    extract::{ConnectInfo, Request, State},
-    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header, request::Parts},
-    response::{IntoResponse, Response},
+    extract::{ConnectInfo, Request},
+    http::{HeaderName, HeaderValue, Method, header, request::Parts},
 };
 use base64::Engine;
 use chrono::Utc;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tower::ServiceExt;
@@ -23,8 +20,8 @@ use crate::{
     AppState,
     codemode::{
         catalog::{Scope, apply_redactions, also_writes, find_entry, match_entry, openapi_document, validate_path},
-        sandbox::{MAX_REPLY_BYTES, MAX_SCRIPT_BYTES, SandboxError, SandboxMode, SandboxResponse},
-        token::{VerifiedToken, verify_agent_token},
+        sandbox::{MAX_REPLY_BYTES, SandboxError, SandboxMode, SandboxResponse},
+        token::VerifiedToken,
     },
     db::{Stamp, new_id},
     images, limit,
@@ -43,11 +40,6 @@ const FORWARDED_CLIENT_HEADERS: &[&str] = &[
     "x-real-ip",
     "x-client-ip",
 ];
-
-#[derive(Deserialize)]
-struct CodeRequest {
-    code: String,
-}
 
 #[derive(Clone)]
 struct CallerContext {
@@ -105,78 +97,7 @@ async fn record_write_audit(
     }
 }
 
-async fn parse_code_body(body: Body) -> Result<String, Response> {
-    let body_cap = MAX_SCRIPT_BYTES * 2 + 16 * 1024;
-    let bytes = axum::body::to_bytes(body, body_cap).await.map_err(|_| {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(SandboxResponse::err(
-                format!("script exceeds {} KB limit", MAX_SCRIPT_BYTES / 1024),
-                vec![],
-            )),
-        )
-            .into_response()
-    })?;
-
-    let req: CodeRequest = serde_json::from_slice(&bytes).map_err(|_| {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(SandboxResponse::err(
-                "invalid request body: expected JSON with a `code` string",
-                vec![],
-            )),
-        )
-            .into_response()
-    })?;
-
-    if req.code.trim().is_empty() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(SandboxResponse::err("`code` must not be empty", vec![])),
-        )
-            .into_response());
-    }
-    Ok(req.code)
-}
-
-fn sandbox_result_response(result: Result<SandboxResponse, SandboxError>) -> Response {
-    match result {
-        Ok(resp) => (StatusCode::OK, Json(resp)).into_response(),
-        Err(SandboxError::ScriptTooLarge { limit, .. }) => (
-            StatusCode::BAD_REQUEST,
-            Json(SandboxResponse::err(
-                format!("script exceeds {} KB limit", limit / 1024),
-                vec![],
-            )),
-        )
-            .into_response(),
-        Err(SandboxError::TooManyConcurrent) => (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({
-                "success": false,
-                "error": "Too many concurrent Code Mode runs. Please retry shortly.",
-                "logs": [],
-            })),
-        )
-            .into_response(),
-    }
-}
-
-/// `POST /api/codemode/search`: runs a read-only script with `codemode.spec()` only.
-/// Authenticated exclusively by an agent token (`Authorization: Bearer aiyu_agent_...`).
-pub async fn search(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
-    let verified = match verify_agent_token(&state, &headers).await {
-        Ok(t) => t,
-        Err(resp) => return resp,
-    };
-    let code = match parse_code_body(body).await {
-        Ok(c) => c,
-        Err(resp) => return resp,
-    };
-    sandbox_result_response(run_search(&state, &verified, &code).await)
-}
-
-/// One `search` run, whichever way it arrived.
+/// One `search` run.
 async fn run_search(state: &AppState, token: &VerifiedToken, code: &str) -> Result<SandboxResponse, SandboxError> {
     let spec = openapi_document(&token.grants);
     state
@@ -187,24 +108,7 @@ async fn run_search(state: &AppState, token: &VerifiedToken, code: &str) -> Resu
         .await
 }
 
-/// `POST /api/codemode/execute`: runs a script with `codemode.spec()`, `codemode.request(...)`,
-/// and `codemode.upload(...)`.
-/// Authenticated exclusively by an agent token (`Authorization: Bearer aiyu_agent_...`).
-pub async fn execute(State(state): State<AppState>, req: Request) -> Response {
-    let (parts, body) = req.into_parts();
-    let verified = match verify_agent_token(&state, &parts.headers).await {
-        Ok(t) => t,
-        Err(resp) => return resp,
-    };
-    let code = match parse_code_body(body).await {
-        Ok(c) => c,
-        Err(resp) => return resp,
-    };
-    let caller = CallerContext::from_parts(&state, &parts);
-    sandbox_result_response(run_execute(&state, caller, verified, &code).await)
-}
-
-/// One `execute` run, whichever way it arrived: its requests are checked against the token and audited.
+/// One `execute` run: its requests are checked against the token and audited.
 async fn run_execute(state: &AppState, caller: CallerContext, token: VerifiedToken, code: &str) -> Result<SandboxResponse, SandboxError> {
     let spec = openapi_document(&token.grants);
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# End-to-end smoke test for Code Mode against a live aiyu-server release binary.
+# End-to-end smoke test for Code Mode over MCP against a live aiyu-server release binary.
 # Uses an isolated temporary SQLite database and dummy credentials; never reads .env or data/aiyu.db.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -59,18 +59,22 @@ fail() {
   exit 1
 }
 
+# One MCP tool call; prints the sandbox reply it carries.
 post_codemode() {
-  local endpoint="$1"
+  local tool="$1"
   local token="$2"
   local code="$3"
   local max_time="${4:-20}"
   local payload
-  payload="$(jq -n --arg code "$code" '{ code: $code }')"
+  payload="$(jq -n --arg tool "$tool" --arg code "$code" \
+    '{ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: $tool, arguments: { code: $code } } }')"
   curl -sS --max-time "$max_time" \
-    -X POST "${BASE_URL}${endpoint}" \
+    -X POST "${BASE_URL}/api/mcp" \
     -H "Authorization: Bearer ${token}" \
     -H "Content-Type: application/json" \
-    -d "$payload"
+    -H "Accept: application/json, text/event-stream" \
+    -H "MCP-Protocol-Version: 2025-06-18" \
+    -d "$payload" | jq -r '.result.content[0].text // .'
 }
 
 echo "Starting isolated aiyu-server on ${BASE_URL} (temp dir: ${TMP_DIR})..."
@@ -94,7 +98,7 @@ mkdir -p "${TMP_DIR}/uploads"
     ADMIN_PASSWORD="TestPassword123!" \
     GITHUB_AUTH_ENABLED="false" \
     RUN_SEED="false" \
-    CRON_ENABLED="false" \
+    CRON_RUNNER="off" \
     RUST_LOG="info" \
     "${SERVER_BIN}"
 ) >"${SERVER_LOG}" 2>&1 &
@@ -159,7 +163,7 @@ SEARCH_CODE='async () => {
   };
 }'
 
-READ_SEARCH="$(post_codemode "/api/codemode/search" "$READ_TOKEN" "$SEARCH_CODE")"
+READ_SEARCH="$(post_codemode search "$READ_TOKEN" "$SEARCH_CODE")"
 echo "$READ_SEARCH" | jq -e '
   .success == true
   and .result.openapi == "3.1.0"
@@ -169,7 +173,7 @@ echo "$READ_SEARCH" | jq -e '
   and (.result.methods == ["get"])
 ' >/dev/null || fail "read token search spec check failed: ${READ_SEARCH}"
 
-WRITE_SEARCH="$(post_codemode "/api/codemode/search" "$WRITE_TOKEN" "$SEARCH_CODE")"
+WRITE_SEARCH="$(post_codemode search "$WRITE_TOKEN" "$SEARCH_CODE")"
 echo "$WRITE_SEARCH" | jq -e '
   .success == true
   and .result.openapi == "3.1.0"
@@ -222,10 +226,10 @@ ALL_SECTIONS_CODE='async () => {
   return { total: checks.length, failures };
 }'
 
-SECTIONS_RESP="$(post_codemode "/api/codemode/execute" "$READ_TOKEN" "$ALL_SECTIONS_CODE")"
+SECTIONS_RESP="$(post_codemode execute "$READ_TOKEN" "$ALL_SECTIONS_CODE")"
 echo "$SECTIONS_RESP" | jq -e '.success == true and .result.total == 28 and (.result.failures | length) == 0' >/dev/null \
   || fail "all-sections read check failed: ${SECTIONS_RESP}"
-pass "Read 1 route across all 28 admin sections via POST /api/codemode/execute"
+pass "Read 1 route across all 28 admin sections via the execute tool"
 
 # 5. Create, update, and delete a test project with write token + verify AuditLog
 CRUD_CODE='async () => {
@@ -266,7 +270,7 @@ CRUD_CODE='async () => {
   return { id, updatedName: updated.data.name, deletedStatus: deleted.status };
 }'
 
-CRUD_RESP="$(post_codemode "/api/codemode/execute" "$WRITE_TOKEN" "$CRUD_CODE")"
+CRUD_RESP="$(post_codemode execute "$WRITE_TOKEN" "$CRUD_CODE")"
 echo "$CRUD_RESP" | jq -e '.success == true and (.result.id | length) > 0 and .result.deletedStatus == 200' >/dev/null \
   || fail "project CRUD via execute failed: ${CRUD_RESP}"
 PROJECT_ID="$(echo "$CRUD_RESP" | jq -r '.result.id')"
@@ -288,16 +292,16 @@ NEVER_CRON_CODE='async () => await codemode.request({ method: "POST", path: "/ap
 for label_tok in "read:${READ_TOKEN}" "write:${WRITE_TOKEN}"; do
   label="${label_tok%%:*}"
   tok="${label_tok#*:}"
-  r1="$(post_codemode "/api/codemode/execute" "$tok" "$NEVER_EXPORT_CODE")"
+  r1="$(post_codemode execute "$tok" "$NEVER_EXPORT_CODE")"
   echo "$r1" | jq -e '.success == false' >/dev/null || fail "GET /api/admin/export should be refused for ${label}: ${r1}"
-  r2="$(post_codemode "/api/codemode/execute" "$tok" "$NEVER_CRON_CODE")"
+  r2="$(post_codemode execute "$tok" "$NEVER_CRON_CODE")"
   echo "$r2" | jq -e '.success == false' >/dev/null || fail "POST /api/admin/crons should be refused for ${label}: ${r2}"
 done
 pass "Forbidden ('Never') routes refused for both read and write tokens"
 
 # 7. Write route refused for read token
 READ_WRITE_CODE='async () => await codemode.request({ method: "POST", path: "/api/projects", body: { name: "Nope", slug: "nope", year: "2026", status: "Active", projectType: "Web", description: "no" } })'
-READ_WRITE_RESP="$(post_codemode "/api/codemode/execute" "$READ_TOKEN" "$READ_WRITE_CODE")"
+READ_WRITE_RESP="$(post_codemode execute "$READ_TOKEN" "$READ_WRITE_CODE")"
 echo "$READ_WRITE_RESP" | jq -e '.success == false' >/dev/null || fail "POST /api/projects should be refused for read token: ${READ_WRITE_RESP}"
 pass "Write route (POST /api/projects) refused for read-scoped token"
 
@@ -317,27 +321,28 @@ pass "Forged x-aiyu-codemode-internal header stripped and rejected with HTTP 401
 
 # 10. Infinite loop killed by server timeout (default 30s), followed by a healthy search
 echo "Running infinite loop timeout test (up to ~30s)..."
-LOOP_RESP="$(post_codemode "/api/codemode/search" "$READ_TOKEN" 'async () => { while (true) {} }' 45)"
+LOOP_RESP="$(post_codemode search "$READ_TOKEN" 'async () => { while (true) {} }' 45)"
 echo "$LOOP_RESP" | jq -e '.success == false and (.error | ascii_downcase | contains("timed out"))' >/dev/null \
   || fail "infinite loop was not killed with timeout error: ${LOOP_RESP}"
 
-POST_LOOP_RESP="$(post_codemode "/api/codemode/search" "$READ_TOKEN" 'async () => ({ recovered: true, sum: 2 + 2 })')"
+POST_LOOP_RESP="$(post_codemode search "$READ_TOKEN" 'async () => ({ recovered: true, sum: 2 + 2 })')"
 echo "$POST_LOOP_RESP" | jq -e '.success == true and .result.recovered == true and .result.sum == 4' >/dev/null \
   || fail "post-timeout search failed: ${POST_LOOP_RESP}"
 pass "Infinite loop killed by wall-clock timeout and server recovered cleanly for next run"
 
-# 11. Revoke token and verify subsequent /api/codemode/search returns HTTP 401
+# 11. Revoke token and verify that /api/mcp then returns HTTP 401
 REVOKE_RESP="$(curl -sS --max-time 10 -b "${COOKIE_JAR}" \
   -X DELETE "${BASE_URL}/api/admin/codemode/tokens/${READ_TOKEN_ID}")"
 echo "$REVOKE_RESP" | jq -e '.success == true' >/dev/null || fail "token revoke failed: ${REVOKE_RESP}"
 
 REVOKED_STATUS="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
-  -X POST "${BASE_URL}/api/codemode/search" \
+  -X POST "${BASE_URL}/api/mcp" \
   -H "Authorization: Bearer ${READ_TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{"code":"async () => 1"}')"
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
 [[ "$REVOKED_STATUS" == "401" ]] || fail "revoked token expected HTTP 401, got ${REVOKED_STATUS}"
-pass "Revoked token rejected with HTTP 401 on POST /api/codemode/search"
+pass "Revoked token rejected with HTTP 401 on POST /api/mcp"
 
 echo ""
 echo "ALL ${PASS_COUNT} CODE MODE E2E CHECKS PASSED!"

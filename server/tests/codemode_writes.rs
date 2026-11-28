@@ -1,5 +1,7 @@
 //! Phase 4 (Writes, audit entries, and `codemode.upload`) integration tests for Code Mode.
 
+mod common;
+
 use aiyu_server::{
     AppState,
     codemode::{
@@ -114,21 +116,7 @@ async fn test_app() -> TestApp {
 }
 
 async fn exec(app: &TestApp, auth: &str, ip: &str, code: &str) -> (StatusCode, Value) {
-    let mut req = Request::builder()
-        .method("POST")
-        .uri("/api/codemode/execute")
-        .header("host", "localhost")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::AUTHORIZATION, auth)
-        .body(Body::from(json!({ "code": code }).to_string()))
-        .unwrap();
-    req.extensions_mut()
-        .insert(ConnectInfo(SocketAddr::from((ip.parse::<std::net::IpAddr>().unwrap(), 45000))));
-    let res = app.router.clone().oneshot(req).await.unwrap();
-    let status = res.status();
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    (status, json)
+    common::run_tool(&app.router, ip, &[("authorization", auth)], "execute", code).await
 }
 
 #[tokio::test]

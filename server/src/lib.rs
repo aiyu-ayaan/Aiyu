@@ -219,8 +219,6 @@ fn limited_api(state: &AppState) -> Router<AppState> {
         .route("/api/admin/import", post(restore::import).layer(DefaultBodyLimit::disable()))
         .route("/api/admin/codemode/tokens", post(codemode::token::create_token))
         .route("/api/admin/codemode/tokens/{id}", delete(codemode::token::revoke_token))
-        .route("/api/codemode/search", post(codemode::search))
-        .route("/api/codemode/execute", post(codemode::execute))
         .route("/api/mcp", any(codemode::mcp::endpoint))
         .route_layer(axum::middleware::from_fn_with_state(state.clone(), limit::api))
 }
