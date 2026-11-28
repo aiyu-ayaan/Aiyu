@@ -1,6 +1,7 @@
 //! Code Mode: catalog, OpenAPI generation, sandboxed JavaScript execution, and agent tokens.
 
 pub mod catalog;
+pub mod mcp;
 pub mod sandbox;
 pub mod token;
 
@@ -172,18 +173,22 @@ pub async fn search(State(state): State<AppState>, headers: HeaderMap, body: Bod
         Ok(c) => c,
         Err(resp) => return resp,
     };
-    let spec = openapi_document(&verified.grants);
-    let result = state
+    sandbox_result_response(run_search(&state, &verified, &code).await)
+}
+
+/// One `search` run, whichever way it arrived.
+async fn run_search(state: &AppState, token: &VerifiedToken, code: &str) -> Result<SandboxResponse, SandboxError> {
+    let spec = openapi_document(&token.grants);
+    state
         .codemode
-        .run(SandboxMode::Search, &code, spec, |_| async {
+        .run(SandboxMode::Search, code, spec, |_| async {
             Err("codemode.request is not available in search mode".into())
         })
-        .await;
-    sandbox_result_response(result)
+        .await
 }
 
 /// `POST /api/codemode/execute`: runs a script with `codemode.spec()`, `codemode.request(...)`,
-/// and (for write tokens) `codemode.upload(...)`.
+/// and `codemode.upload(...)`.
 /// Authenticated exclusively by an agent token (`Authorization: Bearer aiyu_agent_...`).
 pub async fn execute(State(state): State<AppState>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
@@ -195,23 +200,27 @@ pub async fn execute(State(state): State<AppState>, req: Request) -> Response {
         Ok(c) => c,
         Err(resp) => return resp,
     };
-
     let caller = CallerContext::from_parts(&state, &parts);
-    let spec = openapi_document(&verified.grants);
+    sandbox_result_response(run_execute(&state, caller, verified, &code).await)
+}
+
+/// One `execute` run, whichever way it arrived: its requests are checked against the token and audited.
+async fn run_execute(state: &AppState, caller: CallerContext, token: VerifiedToken, code: &str) -> Result<SandboxResponse, SandboxError> {
+    let spec = openapi_document(&token.grants);
 
     let state_req = state.clone();
     let caller_req = caller.clone();
-    let token_req = verified.clone();
+    let token_req = token.clone();
 
     let state_up = state.clone();
     let caller_up = caller;
-    let token_up = verified;
+    let token_up = token;
 
-    let result = state
+    state
         .codemode
         .run_with_upload(
             SandboxMode::Execute,
-            &code,
+            code,
             spec,
             move |rpc_req| {
                 let state = state_req.clone();
@@ -226,8 +235,7 @@ pub async fn execute(State(state): State<AppState>, req: Request) -> Response {
                 async move { dispatch_upload(&state, &caller, &token, rpc_upload).await }
             },
         )
-        .await;
-    sandbox_result_response(result)
+        .await
 }
 
 fn encode_query(query: &Value) -> Result<String, String> {

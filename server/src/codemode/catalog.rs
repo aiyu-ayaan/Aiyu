@@ -1849,7 +1849,7 @@ pub const CATALOG: &[CatalogEntry] = &[
 ///
 /// Rules:
 /// - Must start with `/api/` and have at least one non-empty segment after it.
-/// - Must never target `/api/codemode` or `/api/codemode/*`.
+/// - Must never target Code Mode itself (`/api/codemode/*`, `/api/mcp`).
 /// - Must not contain `..`, `//`, `%`, `?`, `#`, `\`, or ASCII control characters.
 pub fn validate_path(path: &str) -> Result<(), &'static str> {
     if !path.starts_with("/api/") {
@@ -1860,6 +1860,9 @@ pub fn validate_path(path: &str) -> Result<(), &'static str> {
     }
     if path == "/api/codemode" || path.starts_with("/api/codemode/") {
         return Err("path cannot target /api/codemode/*");
+    }
+    if path == "/api/mcp" || path.starts_with("/api/mcp/") {
+        return Err("path cannot target /api/mcp");
     }
     if path.contains("..") {
         return Err("path must not contain '..'");

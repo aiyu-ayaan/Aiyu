@@ -43,6 +43,7 @@ libwebp-sys = "0.9"
 libloading = "0.8"
 libc = "0.2"
 crc32fast = "1"
+rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 
 [features]
 default = ["pg-import"]

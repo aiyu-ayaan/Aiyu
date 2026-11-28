@@ -59,7 +59,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     http::{HeaderValue, header},
-    routing::{delete, get, patch, post, put},
+    routing::{any, delete, get, patch, post, put},
 };
 use tower_http::{
     compression::{
@@ -221,6 +221,7 @@ fn limited_api(state: &AppState) -> Router<AppState> {
         .route("/api/admin/codemode/tokens/{id}", delete(codemode::token::revoke_token))
         .route("/api/codemode/search", post(codemode::search))
         .route("/api/codemode/execute", post(codemode::execute))
+        .route("/api/mcp", any(codemode::mcp::endpoint))
         .route_layer(axum::middleware::from_fn_with_state(state.clone(), limit::api))
 }
 

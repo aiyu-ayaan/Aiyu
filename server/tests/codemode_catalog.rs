@@ -326,6 +326,7 @@ fn every_admin_section_in_nav_config_has_at_least_one_catalog_row() {
 fn no_never_route_or_codemode_route_appears_in_catalog() {
     let forbidden: &[(&str, &str)] = &[
         // Code Mode itself (prevent recursion)
+        ("POST", "/api/mcp"),
         ("POST", "/api/codemode/search"),
         ("POST", "/api/codemode/execute"),
         ("GET", "/api/codemode/tokens"),
