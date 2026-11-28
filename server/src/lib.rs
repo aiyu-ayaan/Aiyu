@@ -234,7 +234,10 @@ async fn strip_internal_header(
 
 /// Every route; what none of them claims goes to `site_static::fallback`.
 pub fn router(state: AppState) -> Router {
-    inner_router(state).layer(axum::middleware::from_fn(strip_internal_header))
+    inner_router(state.clone())
+        // Requests that present an access token are checked here, before any handler.
+        .layer(axum::middleware::from_fn_with_state(state, codemode::gateway::gateway))
+        .layer(axum::middleware::from_fn(strip_internal_header))
 }
 
 /// Full application router without the external strip-internal-header layer (used for in-process

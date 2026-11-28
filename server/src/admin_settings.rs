@@ -482,7 +482,6 @@ pub async fn delete_target(State(state): State<AppState>, RawQuery(q): RawQuery,
 mod tests {
     use super::*;
 
-
     #[test]
     fn notification_updates_keep_unnamed_fields() {
         let current = json!({ "enabled": false, "ntfy": { "topic": "t", "token": "s" }, "extra": 1 });

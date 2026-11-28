@@ -2,6 +2,7 @@
 
 pub mod catalog;
 pub mod examples;
+pub mod gateway;
 pub mod mcp;
 pub mod sandbox;
 pub mod token;
@@ -10,6 +11,7 @@ use axum::{
     body::Body,
     extract::{ConnectInfo, Request},
     http::{HeaderName, HeaderValue, Method, header, request::Parts},
+    response::Response,
 };
 use base64::Engine;
 use chrono::Utc;
@@ -20,7 +22,7 @@ use tower::ServiceExt;
 use crate::{
     AppState,
     codemode::{
-        catalog::{Scope, apply_redactions, find_entry, match_entry, openapi_document, validate_path},
+        catalog::{CatalogEntry, Grants, Scope, apply_redactions, find_entry, openapi_document, validate_path},
         sandbox::{MAX_REPLY_BYTES, SandboxError, SandboxMode, SandboxResponse},
         token::VerifiedToken,
     },
@@ -76,10 +78,11 @@ async fn record_write_audit(
     state: &AppState,
     caller: &CallerContext,
     token_name: &str,
+    via: &str,
     method: &str,
     path: &str,
 ) {
-    let details = format!("token={token_name} {method} {path}");
+    let details = format!("token={token_name} {method} {path} via={via}");
     let written = sqlx::query(
         r#"INSERT INTO "AuditLog" (id, action, category, details, "ipAddress", "userAgent", "createdAt")
            VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
@@ -185,6 +188,82 @@ fn encode_query(query: &Value) -> Result<String, String> {
     Ok(ser.finish())
 }
 
+// ── the checks every token request passes, whether it arrives over MCP or REST ─────────────────────────
+
+/// The catalog row of a request, if the token holds its claims. Deny by default.
+fn authorize_route(grants: &Grants, method: &str, path: &str) -> Result<&'static CatalogEntry, String> {
+    // 1. Validate path strictly before matching.
+    validate_path(path).map_err(|e| format!("invalid path: {e}"))?;
+    // 2. Match against the catalog and the token's claims (never Code Mode or token management).
+    let refused = || format!("route not allowed: {} {}", method.to_ascii_uppercase(), path);
+    let entry = find_entry(method, path).ok_or_else(refused)?;
+    let missing = grants.missing(entry);
+    if !missing.is_empty() {
+        return Err(format!("{} (the token lacks the claim {})", refused(), missing.join(", ")));
+    }
+    Ok(entry)
+}
+
+/// Searching the logs would answer questions about the text that is redacted from them.
+fn check_query<S: AsRef<str>>(entry: &CatalogEntry, mut names: impl Iterator<Item = S>) -> Result<(), String> {
+    if entry.path == "/api/admin/crons/logs" && names.any(|name| name.as_ref() == "search") {
+        return Err("query parameter `search` is not available for cron logs".into());
+    }
+    Ok(())
+}
+
+/// A body holds only the fields the route lists; read routes and body-less writes take none.
+fn check_body(entry: &CatalogEntry, body: &Value) -> Result<(), String> {
+    let Some(map) = body.as_object() else {
+        return Err("request `body` must be a JSON object".into());
+    };
+    if entry.allowed_body_fields.is_empty() && !map.is_empty() {
+        return Err(format!("request body is not allowed for {} {}", entry.method, entry.path));
+    }
+    match map.keys().find(|key| !entry.allowed_body_fields.contains(&key.as_str())) {
+        Some(key) => Err(format!("body field `{key}` is not allowed for {} {}", entry.method, entry.path)),
+        None => Ok(()),
+    }
+}
+
+/// Calls the route in process as the signed-in admin, and audits a change. Only for checked requests.
+#[allow(clippy::too_many_arguments)]
+async fn forward(
+    state: &AppState,
+    caller: &CallerContext,
+    token_name: &str,
+    via: &str,
+    entry: &CatalogEntry,
+    uri: &str,
+    content_type: Option<HeaderValue>,
+    body: Body,
+) -> Result<Response, String> {
+    let method = Method::from_bytes(entry.method.as_bytes()).map_err(|_| format!("invalid HTTP method: {}", entry.method))?;
+    let mut builder = Request::builder().method(method).uri(uri).header(INTERNAL_AUTH_HEADER, &state.codemode_internal_secret);
+    for (name, val) in &caller.forwarded {
+        builder = builder.header(name, val);
+    }
+    if let Some(content_type) = content_type {
+        builder = builder.header(header::CONTENT_TYPE, content_type);
+    }
+    let mut http_req = builder.body(body).map_err(|e| format!("failed to build request: {e}"))?;
+    if let Some(peer) = caller.peer {
+        http_req.extensions_mut().insert(peer);
+    }
+
+    // Dispatch directly to inner_router (bypassing only the external layers).
+    let res = crate::inner_router(state.clone())
+        .oneshot(http_req)
+        .await
+        .map_err(|e| format!("internal dispatch error: {e}"))?;
+
+    if entry.scope != Scope::Read {
+        let path = uri.split('?').next().unwrap_or(uri);
+        record_write_audit(state, caller, token_name, via, entry.method, path).await;
+    }
+    Ok(res)
+}
+
 async fn dispatch_request(
     state: &AppState,
     caller: &CallerContext,
@@ -205,42 +284,13 @@ async fn dispatch_request(
         .and_then(Value::as_str)
         .ok_or_else(|| "codemode.request requires a string `path`".to_string())?;
 
-    // 1. Validate path strictly before matching.
-    validate_path(path).map_err(|e| format!("invalid path: {e}"))?;
-
-    // 2. Match against the catalog and the token's grants (deny by default; never /api/codemode/*).
-    let refused = || format!("route not allowed: {} {}", method_str.to_ascii_uppercase(), path);
-    let entry = find_entry(method_str, path).ok_or_else(refused)?;
-    let missing = token.grants.missing(entry);
-    if !missing.is_empty() {
-        return Err(format!("{} (the token lacks the claim {})", refused(), missing.join(", ")));
+    let entry = authorize_route(&token.grants, method_str, path)?;
+    check_query(entry, obj.get("query").and_then(Value::as_object).into_iter().flat_map(|q| q.keys()))?;
+    let body = obj.get("body").filter(|v| !v.is_null());
+    if let Some(body) = body {
+        check_body(entry, body)?;
     }
 
-    // Searching the logs would answer questions about the text that is redacted from them.
-    if entry.path == "/api/admin/crons/logs" && obj.get("query").is_some_and(|q| q.get("search").is_some()) {
-        return Err("query parameter `search` is not available for cron logs".into());
-    }
-
-    // 3. Enforce allowed body fields (read routes and body-less writes accept no body).
-    let req_body = match obj.get("body") {
-        None | Some(Value::Null) => None,
-        Some(v) => {
-            if entry.allowed_body_fields.is_empty() {
-                return Err(format!("request body is not allowed for {} {}", entry.method, entry.path));
-            }
-            let Some(map) = v.as_object() else {
-                return Err("request `body` must be a JSON object".into());
-            };
-            for key in map.keys() {
-                if !entry.allowed_body_fields.contains(&key.as_str()) {
-                    return Err(format!("body field `{key}` is not allowed for {} {}", entry.method, entry.path));
-                }
-            }
-            Some(v)
-        }
-    };
-
-    // 4. Build URI with optional query parameters.
     let uri = match obj.get("query") {
         None | Some(Value::Null) => path.to_string(),
         Some(q) => {
@@ -253,39 +303,11 @@ async fn dispatch_request(
         }
     };
 
-    let method = Method::from_bytes(entry.method.as_bytes())
-        .map_err(|_| format!("invalid HTTP method: {}", entry.method))?;
-    let mut builder = Request::builder()
-        .method(method)
-        .uri(&uri)
-        .header(INTERNAL_AUTH_HEADER, &state.codemode_internal_secret);
-
-    for (name, val) in &caller.forwarded {
-        builder = builder.header(name, val);
-    }
-
-    let body = match req_body {
-        Some(v) => {
-            builder = builder.header(header::CONTENT_TYPE, "application/json");
-            Body::from(v.to_string())
-        }
-        None => Body::empty(),
+    let (content_type, body) = match body {
+        Some(v) => (Some(HeaderValue::from_static("application/json")), Body::from(v.to_string())),
+        None => (None, Body::empty()),
     };
-
-    let mut http_req = builder.body(body).map_err(|e| format!("failed to build request: {e}"))?;
-    if let Some(peer) = caller.peer {
-        http_req.extensions_mut().insert(peer);
-    }
-
-    // Dispatch directly to inner_router (bypassing only the external strip-internal-header layer).
-    let res = crate::inner_router(state.clone())
-        .oneshot(http_req)
-        .await
-        .map_err(|e| format!("internal dispatch error: {e}"))?;
-
-    if entry.scope != Scope::Read {
-        record_write_audit(state, caller, &token.name, entry.method, path).await;
-    }
+    let res = forward(state, caller, &token.name, "mcp", entry, &uri, content_type, body).await?;
 
     let status = res.status().as_u16();
     let content_type = res
@@ -295,12 +317,12 @@ async fn dispatch_request(
         .unwrap_or("")
         .to_ascii_lowercase();
 
-    // 5. Read reply up to 2 MB.
+    // Read reply up to 2 MB.
     let bytes = axum::body::to_bytes(res.into_body(), MAX_REPLY_BYTES)
         .await
         .map_err(|_| "response exceeded 2 MB limit; use a narrower query".to_string())?;
 
-    // 6. Apply redactions on JSON replies; return text for non-JSON (e.g. text/plain).
+    // Apply redactions on JSON replies; return text for non-JSON (e.g. text/plain).
     if content_type.contains("json") {
         let mut data: Value = serde_json::from_slice(&bytes)
             .map_err(|e| format!("failed to parse JSON response: {e}"))?;
@@ -371,10 +393,7 @@ async fn dispatch_upload(
     if to != UPLOAD && to != CAPTION {
         return Err(format!("codemode.upload `to` must be {UPLOAD} or {CAPTION}"));
     }
-    if match_entry("POST", to, &token.grants).is_none() {
-        let claim = find_entry("POST", to).map_or("", |e| e.claim);
-        return Err(format!("codemode.upload to {to}: the token lacks the claim {claim}"));
-    }
+    let entry = authorize_route(&token.grants, "POST", to).map_err(|why| format!("codemode.upload: {why}"))?;
     // The second text part of the form: the stored name, or what the caption should say.
     let (field, text) = if to == UPLOAD { ("name", name) } else { ("prompt", obj.get("prompt").and_then(Value::as_str).unwrap_or("")) };
 
@@ -394,29 +413,8 @@ async fn dispatch_upload(
         .as_bytes(),
     );
 
-    let mut builder = Request::builder()
-        .method(Method::POST)
-        .uri(to)
-        .header(INTERNAL_AUTH_HEADER, &state.codemode_internal_secret)
-        .header(header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"));
-
-    for (hname, val) in &caller.forwarded {
-        builder = builder.header(hname, val);
-    }
-
-    let mut http_req = builder
-        .body(Body::from(multipart))
-        .map_err(|e| format!("failed to build upload request: {e}"))?;
-    if let Some(peer) = caller.peer {
-        http_req.extensions_mut().insert(peer);
-    }
-
-    let res = crate::inner_router(state.clone())
-        .oneshot(http_req)
-        .await
-        .map_err(|e| format!("internal upload dispatch error: {e}"))?;
-
-    record_write_audit(state, caller, &token.name, "POST", to).await;
+    let content_type = HeaderValue::from_str(&format!("multipart/form-data; boundary={boundary}")).map_err(|e| e.to_string())?;
+    let res = forward(state, caller, &token.name, "mcp", entry, to, Some(content_type), Body::from(multipart)).await?;
 
     let status = res.status().as_u16();
     let bytes = axum::body::to_bytes(res.into_body(), MAX_REPLY_BYTES)

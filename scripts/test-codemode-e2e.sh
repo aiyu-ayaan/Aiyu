@@ -308,12 +308,17 @@ READ_WRITE_RESP="$(post_codemode execute "$READ_TOKEN" "$READ_WRITE_CODE")"
 echo "$READ_WRITE_RESP" | jq -e '.success == false' >/dev/null || fail "POST /api/projects should be refused for read token: ${READ_WRITE_RESP}"
 pass "Write route (POST /api/projects) refused for read-scoped token"
 
-# 8. Agent token directly on normal admin route -> HTTP 401
+# 8. The same tokens on REST: a held claim works, a route outside the catalog is refused
+ALLOWED_STATUS="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+  -H "Authorization: Bearer ${READ_TOKEN}" "${BASE_URL}/api/projects")"
+[[ "$ALLOWED_STATUS" == "200" ]] || fail "read token on GET /api/projects expected 200, got ${ALLOWED_STATUS}"
+MISSING_STATUS="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+  -X POST -H "Authorization: Bearer ${READ_TOKEN}" -H "Content-Type: application/json" -d '{}' "${BASE_URL}/api/projects")"
+[[ "$MISSING_STATUS" == "403" ]] || fail "read token on POST /api/projects expected 403, got ${MISSING_STATUS}"
 DIRECT_STATUS="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
-  -H "Authorization: Bearer ${WRITE_TOKEN}" \
-  "${BASE_URL}/api/admin/crons")"
-[[ "$DIRECT_STATUS" == "401" ]] || fail "agent token on /api/admin/crons expected 401, got ${DIRECT_STATUS}"
-pass "Agent token rejected with HTTP 401 on normal admin route (/api/admin/crons)"
+  -H "Authorization: Bearer ${WRITE_TOKEN}" "${BASE_URL}/api/admin/export")"
+[[ "$DIRECT_STATUS" == "403" ]] || fail "token on /api/admin/export expected 403, got ${DIRECT_STATUS}"
+pass "REST: held claim allowed, missing claim and non-catalog route refused with HTTP 403"
 
 # 9. Forged x-aiyu-codemode-internal header -> HTTP 401
 FORGED_STATUS="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \

@@ -1,0 +1,246 @@
+//! Access tokens on the REST API, through the real router.
+
+mod common;
+
+use aiyu_server::{
+    AppState,
+    codemode::{
+        catalog::{CATALOG, OTHER_ROUTES, find_entry},
+        sandbox::{SandboxConfig, SandboxPool},
+        token::generate_token,
+    },
+    config::{Config, parse_trusted},
+    db::{self, Stamp},
+    router,
+};
+use axum::{
+    Router,
+    body::Body,
+    extract::ConnectInfo,
+    http::{Request, StatusCode, header},
+};
+use chrono::{TimeDelta, Utc};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{net::SocketAddr, path::PathBuf, time::Duration};
+use tower::ServiceExt;
+
+struct TestApp {
+    router: Router,
+    state: AppState,
+    db_path: PathBuf,
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", self.db_path.display()));
+        }
+    }
+}
+
+async fn test_app() -> TestApp {
+    let id = db::new_id();
+    let db_path = std::env::temp_dir().join(format!("aiyu-token-rest-{id}.db"));
+    let mut state = AppState::new(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        jwt_secret: "test-jwt-secret-for-token-rest".into(),
+        trusted_proxies: parse_trusted("").unwrap(),
+        uploads_dir: std::env::temp_dir().join(format!("aiyu-token-rest-up-{id}")),
+        public_dir: "/nonexistent".into(),
+        database_path: db_path.clone(),
+        web_dir: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web/dist"),
+    })
+    .await
+    .unwrap();
+    state.codemode = SandboxPool::new(SandboxConfig {
+        binary: PathBuf::from(env!("CARGO_BIN_EXE_aiyu-server")),
+        timeout: Duration::from_secs(15),
+        ..SandboxConfig::default()
+    });
+    state.db = db::connect(&db_path, true);
+    db::migrate(&state.db).await.unwrap();
+    let project = json!({ "id": "p1", "name": "A", "slug": "a", "year": "2026", "status": "Working", "projectType": "Web", "description": "d" });
+    db::insert_row(&state.db, "Project", project.as_object().unwrap()).await.unwrap();
+    TestApp { router: router(state.clone()), state, db_path }
+}
+
+/// A token as stored: `claims` NULL makes an older token of `scope`.
+async fn token(app: &TestApp, scope: &str, claims: Option<Value>, channels: Option<Value>) -> String {
+    let (raw, hash, last4) = generate_token();
+    let now = Utc::now().naive_utc();
+    sqlx::query(
+        r#"INSERT INTO "AgentToken" (id, name, "tokenHash", "lastFour", scope, "expiresAt", "createdAt", claims, channels)
+           VALUES ($1, 'rest-test', $2, $3, $4, $5, $6, $7, $8)"#,
+    )
+    .bind(db::new_id())
+    .bind(hash)
+    .bind(last4)
+    .bind(scope)
+    .bind(Stamp(now + TimeDelta::days(1)))
+    .bind(Stamp(now))
+    .bind(claims.map(|c| c.to_string()))
+    .bind(channels.map(|c| c.to_string()))
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    format!("Bearer {raw}")
+}
+
+async fn api_token(app: &TestApp, claims: &[&str]) -> String {
+    token(app, "claims", Some(json!(claims)), Some(json!(["api"]))).await
+}
+
+async fn call(app: &TestApp, auth: &str, method: &str, uri: &str, kind: &str, body: String, ip: u8) -> (StatusCode, Value) {
+    let mut req = Request::builder().method(method).uri(uri).header("host", "localhost").header(header::AUTHORIZATION, auth);
+    if !body.is_empty() {
+        req = req.header(header::CONTENT_TYPE, kind);
+    }
+    let mut req = req.body(Body::from(body)).unwrap();
+    req.extensions_mut().insert(ConnectInfo(SocketAddr::from(([10, 2, 2, ip], 5000))));
+    let res = app.router.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+async fn send(app: &TestApp, auth: &str, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    call(app, auth, method, uri, "application/json", body.map_or_else(String::new, |b| b.to_string()), 1).await
+}
+
+async fn count(app: &TestApp, sql: &str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(&app.state.db).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_claim_opens_its_route_and_the_change_is_audited() {
+    let app = test_app().await;
+    let auth = api_token(&app, &["projects.list", "projects.create"]).await;
+
+    let (status, body) = send(&app, &auth, "GET", "/api/projects", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let new = json!({ "name": "Via REST", "year": "2026", "status": "Working", "projectType": "Web", "description": "d" });
+    let (status, body) = send(&app, &auth, "POST", "/api/projects", Some(new)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(count(&app, r#"SELECT count(*) FROM "AuditLog" WHERE details LIKE '%POST /api/projects via=api%'"#).await, 1);
+
+    for (method, uri, claim) in [("DELETE", "/api/projects/p1", "projects.delete"), ("GET", "/api/projects/p1", "projects.read"), ("GET", "/api/blogs", "blogs.list")] {
+        let (status, body) = send(&app, &auth, method, uri, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {body}");
+        assert!(body["error"].as_str().unwrap().contains(claim), "{body}");
+    }
+    assert_eq!(count(&app, r#"SELECT count(*) FROM "Project" WHERE id = 'p1'"#).await, 1);
+}
+
+/// Even a token with every claim reaches nothing outside the catalog: no handler runs.
+#[tokio::test]
+async fn routes_outside_the_catalog_refuse_every_token() {
+    let app = test_app().await;
+    let every: Vec<&str> = CATALOG.iter().map(|e| e.claim).collect();
+    let auth = api_token(&app, &every).await;
+    for (i, (method, path, ..)) in OTHER_ROUTES.iter().enumerate() {
+        if *path == "/api/mcp" {
+            continue;
+        }
+        let concrete = path.replace("{id}", "x").replace("{filename}", "a.webp");
+        assert!(find_entry(method, &concrete).is_none(), "{method} {path} also matches a catalog pattern");
+        let (status, body) = call(&app, &auth, method, &concrete, "application/json", String::new(), i as u8).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {body}");
+    }
+    let (status, _) = send(&app, &auth, "POST", "/api/admin/tokens", Some(json!({ "name": "more", "claims": every }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(count(&app, r#"SELECT count(*) FROM "AgentToken""#).await, 1);
+    for uri in ["/api/projects/%70%31", "/api/projects/../admin/export", "/api//projects"] {
+        let (status, body) = send(&app, &auth, "GET", uri, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn bodies_and_queries_are_checked_and_replies_redacted() {
+    let app = test_app().await;
+    let config = json!({ "id": "c", "data": { "siteTitle": "T", "n8nWebhookAuthKey": "hidden-key" }, "blogApiTokenHash": "h" });
+    db::insert_row(&app.state.db, "Config", config.as_object().unwrap()).await.unwrap();
+    let auth = api_token(&app, &["config.read", "config.update", "crons.logs.read", "projects.delete"]).await;
+
+    let (status, body) = send(&app, &auth, "GET", "/api/config", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["siteTitle"] == "T" && !body.to_string().contains("hidden-key"), "{body}");
+
+    let (status, body) = send(&app, &auth, "PUT", "/api/config", Some(json!({ "blogApiTokenHash": "mine" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = send(&app, &auth, "PUT", "/api/config", Some(json!({ "siteTitle": "New" }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body.to_string().contains("hidden-key"), "{body}");
+
+    for bad in ["not json", "[1]"] {
+        let (status, _) = call(&app, &auth, "PUT", "/api/config", "text/plain", bad.into(), 1).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    for query in ["search=x", "sear%63h=x"] {
+        let (status, body) = send(&app, &auth, "GET", &format!("/api/admin/crons/logs?{query}"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {body}");
+    }
+    let (status, _) = send(&app, &auth, "DELETE", "/api/projects/p1", Some(json!({ "extra": 1 }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, body) = send(&app, &auth, "DELETE", "/api/projects/p1", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn an_upload_streams_through_with_its_claim() {
+    let app = test_app().await;
+    let form = "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b--\r\n";
+    let kind = "multipart/form-data; boundary=b";
+    let none = api_token(&app, &["projects.list"]).await;
+    let (status, _) = call(&app, &none, "POST", "/api/upload", kind, form.into(), 1).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let auth = api_token(&app, &["uploads.create"]).await;
+    let (status, body) = call(&app, &auth, "POST", "/api/upload", "application/json", "{}".into(), 1).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // The handler judges the file: reaching it shows the form arrived.
+    let (status, body) = call(&app, &auth, "POST", "/api/upload", kind, form.into(), 1).await;
+    assert!(status != StatusCode::FORBIDDEN && status != StatusCode::UNAUTHORIZED && body.to_string().to_lowercase().contains("type"), "{status} {body}");
+}
+
+#[tokio::test]
+async fn channels_older_tokens_and_bad_tokens() {
+    let app = test_app().await;
+    let mcp_only = token(&app, "claims", Some(json!(["projects.list"])), Some(json!(["mcp"]))).await;
+    let (status, _) = send(&app, &mcp_only, "GET", "/api/projects", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "an MCP token on REST");
+    let api_only = api_token(&app, &["projects.list"]).await;
+    let (status, _) = common::run_tool(&app.router, "10.2.3.1", &[("authorization", &api_only)], "search", "async () => 1").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "an API token on MCP");
+
+    // A token made before claims keeps its reach: MCP only.
+    let old = token(&app, "write", None, None).await;
+    let (status, _) = send(&app, &old, "GET", "/api/projects", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = common::run_tool(&app.router, "10.2.3.2", &[("authorization", &old)], "execute",
+        r#"async () => (await codemode.request({ method: "GET", path: "/api/projects" })).status"#).await;
+    assert_eq!((status, body["result"].clone()), (StatusCode::OK, json!(200)), "{body}");
+
+    for (i, bad) in ["Bearer aiyu_agent_nope", "bearer   aiyu_agent_000000000000000000000000000000000000000000000000"].into_iter().enumerate() {
+        let (status, _) = call(&app, bad, "GET", "/api/projects", "application/json", String::new(), 100 + i as u8).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{bad}");
+    }
+    for _ in 0..30 {
+        call(&app, "Bearer aiyu_agent_nope", "GET", "/api/projects", "application/json", String::new(), 200).await;
+    }
+    let (status, _) = call(&app, "Bearer aiyu_agent_nope", "GET", "/api/projects", "application/json", String::new(), 200).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn the_legacy_blog_token_still_publishes() {
+    let app = test_app().await;
+    let blog = "blg_0123456789abcdef";
+    let config = json!({ "id": "c", "data": {}, "blogApiTokenHash": hex::encode(Sha256::digest(blog.as_bytes())) });
+    db::insert_row(&app.state.db, "Config", config.as_object().unwrap()).await.unwrap();
+    let (status, body) = send(&app, &format!("Bearer {blog}"), "POST", "/api/blogs", Some(json!({ "title": "By automation", "content": "c" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, _) = send(&app, &format!("Bearer {blog}"), "DELETE", "/api/projects/p1", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

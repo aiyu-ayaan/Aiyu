@@ -324,7 +324,7 @@ async fn token_crud_30_day_expiry_no_hash_and_excluded_from_backup() {
 }
 
 #[tokio::test]
-async fn expired_malformed_and_cookie_auth_refused_and_agent_token_refused_on_normal_routes() {
+async fn expired_malformed_and_cookie_auth_refused_and_tokens_refused_beyond_their_claims() {
     let app = test_app().await;
     let (valid_token, _) = create_agent_token(&app, "Valid Reader", "read").await;
     let valid_auth = format!("Bearer {valid_token}");
@@ -355,10 +355,10 @@ async fn expired_malformed_and_cookie_auth_refused_and_agent_token_refused_on_no
         assert_eq!(st, StatusCode::UNAUTHORIZED, "expected 401 with {headers:?}");
     }
 
-    // Valid agent token MUST get 401 on normal admin routes.
+    // Routes outside the catalog refuse a valid token (`token_rest.rs` covers all of them).
     for (method, path) in [
-        ("GET", "/api/admin/crons"),
-        ("GET", "/api/admin/security/sessions"),
+        ("GET", "/api/admin/export"),
+        ("GET", "/api/admin/crons/env"),
         ("GET", "/api/admin/tokens"),
         ("POST", "/api/admin/tokens"),
     ] {
@@ -371,7 +371,7 @@ async fn expired_malformed_and_cookie_auth_refused_and_agent_token_refused_on_no
             (method == "POST").then(|| json!({ "name": "Escalation" })),
         )
         .await;
-        assert_eq!(st, StatusCode::UNAUTHORIZED, "agent token must get 401 on {method} {path}");
+        assert_eq!(st, StatusCode::FORBIDDEN, "a read token must be refused on {method} {path}");
     }
 
     // Forged internal secret header (even with the real per-process secret!) is stripped on inbound HTTP requests.
