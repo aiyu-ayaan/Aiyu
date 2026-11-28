@@ -567,7 +567,7 @@ async () => {
 const AGENT_SKILL_DESCRIPTIONS = {
     'aiyu-api-discovery': 'Discover and consume Aiyu public portfolio APIs.',
     'aiyu-site-navigation': 'Navigate Aiyu portfolio pages and browser-exposed tools.',
-    'aiyu-codemode': 'Query and mutate allow-listed Aiyu admin APIs via Code Mode (POST /api/codemode/search and POST /api/codemode/execute).',
+    'aiyu-codemode': 'Query and mutate allow-listed Aiyu admin APIs via Code Mode (MCP at /api/mcp, or POST /api/codemode/search and POST /api/codemode/execute).',
 };
 
 export function getAgentSkillsIndex() {
