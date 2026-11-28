@@ -37,6 +37,13 @@ pub fn check(key: &str, max: usize, window: Duration) -> bool {
     true
 }
 
+/// Whether `check` would refuse `key` now; records nothing.
+pub fn full(key: &str, max: usize, window: Duration) -> bool {
+    let now = Instant::now();
+    let map = HITS.lock().unwrap_or_else(|e| e.into_inner());
+    map.get(key).is_some_and(|hits| hits.iter().filter(|t| now.duration_since(**t) < window).count() >= max)
+}
+
 /// The client's IP: the socket peer, or the proxy headers when the peer is a trusted proxy.
 pub fn client_ip(state: &AppState, parts: &Parts) -> String {
     let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());

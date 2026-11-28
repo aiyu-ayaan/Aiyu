@@ -366,3 +366,33 @@ async fn a_dropped_request_is_still_audited() {
     assert!(request.await.unwrap_err().is_cancelled());
     assert_eq!(count(&app, r#"SELECT count(*) FROM "AuditLog" WHERE details LIKE '%uptime/check via=api%'"#).await, 1);
 }
+
+#[tokio::test]
+async fn rest_requests_are_capped_per_token() {
+    let app = test_app().await;
+    let auth = api_token(&app, &["projects.list"]).await;
+    for i in 0..120 {
+        let (status, body) = send(&app, &auth, "GET", "/api/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{i}: {body}");
+    }
+    // The cap follows the token, not the address.
+    let (status, _) = call(&app, &auth, "GET", "/api/projects", "application/json", String::new(), 2).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let other = api_token(&app, &["projects.list"]).await;
+    let (status, _) = send(&app, &other, "GET", "/api/projects", None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_address_over_the_failure_limit_is_refused_before_the_token_is_looked_up() {
+    let app = test_app().await;
+    let auth = api_token(&app, &["projects.list"]).await;
+    for _ in 0..30 {
+        call(&app, "Bearer aiyu_agent_nope", "GET", "/api/projects", "application/json", String::new(), 210).await;
+    }
+    let (status, _) = call(&app, &auth, "GET", "/api/projects", "application/json", String::new(), 210).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(count(&app, r#"SELECT count(*) FROM "AgentToken" WHERE "lastUsedAt" IS NOT NULL"#).await, 0);
+    let (status, _) = call(&app, &auth, "GET", "/api/projects", "application/json", String::new(), 211).await;
+    assert_eq!(status, StatusCode::OK);
+}
