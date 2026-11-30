@@ -21,7 +21,7 @@
                                    ▼
 ┌──────────────────────────────────────────────────────────────────────┐
 │              Rust / Axum Server — aiyu-server (Port 3000)            │
-│              Image: debian:bookworm-slim (~213 MB), UID 1001 (aiyu)  │
+│              Image: debian:trixie-slim (~207 MB), UID 1001 (aiyu)  │
 │              Runtime: 2 Tokio workers, MALLOC_ARENA_MAX=2            │
 │ ┌──────────────────────────────────────────────────────────────────┐ │
 │ │  SPA Serving & Metadata Injection (web/dist)                     │ │
@@ -66,7 +66,7 @@
 
 ## Frontend Architecture (Vite + React 19)
 
-The frontend is built at compile time by Vite (`pnpm run web:build` -> `web/dist`) using Node.js 24. Node.js is **not** part of the runtime container.
+The frontend is built at compile time by Vite (`pnpm run web:build` -> `web/dist`) using Node.js 26. Node.js is **not** part of the runtime container.
 
 - **Entry & Routing**: `web/` (Vite config, TypeScript entrypoints, route metadata) + `src/` (React 19 components, pages, admin modules, hooks, utilities).
 - **Styling & Motion**: Tailwind CSS 4 (`@tailwindcss/vite`), Framer Motion, GSAP, Lenis, Three.js.
@@ -92,7 +92,7 @@ Internet / Cloudflare Edge (HTTPS 443)
                              ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  app (aiyuayaan/aiyu:${APP_IMAGE_TAG:-latest})              │
-│  - Debian bookworm-slim (~213 MB), user aiyu (1001:1001)    │
+│  - Debian trixie-slim (~207 MB), user aiyu (1001:1001)    │
 │  - Read-only root FS + noexec tmpfs (/tmp, /var/tmp, /run)  │
 │  - Volumes: sqlite_data, uploads_data, backup_cache         │
 │  - Healthcheck: /app/aiyu-server healthcheck                │

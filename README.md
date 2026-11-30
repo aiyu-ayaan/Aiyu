@@ -8,7 +8,7 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL%20%2B%20FTS5-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Docker](https://img.shields.io/badge/Docker-213MB-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
+[![Docker](https://img.shields.io/badge/Docker-207MB-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 [![License: Source-Available](https://img.shields.io/badge/License-Source%20Available-ef4444)](LICENSE)
 [![Wiki](https://img.shields.io/badge/Docs-Wiki-181717?logo=github&logoColor=white)](https://github.com/aiyu-ayaan/Aiyu/wiki)
 
@@ -43,7 +43,7 @@ Engineered with a **native Rust + embedded SQLite runtime** for predictable low 
 
 | Metric | Before (Next.js + Postgres) | Now (Rust + SQLite) | Improvement |
 |---|---:|---:|---:|
-| Docker App Image | 546 MB (+ ~275 MB Postgres) | **213 MB** (self-contained) | **-61%** (-74% stack) |
+| Docker App Image | 546 MB (+ ~275 MB Postgres) | **207 MB** (self-contained) | **-61%** (-74% stack) |
 | Idle / After 5x Backups RSS | 282 MB / 613 MB (+ 109 MB pg) | **21 MB / 51 MB** | **-93% / -92%** |
 | 80 MB Backup Export / Restore | 2.74 s / 3.42 s | **0.81 s / 1.60 s** | **3.4x / 2.1x faster** |
 | `/` Payload & p50 Latency | 1,089 KB · 41.7 ms | **54 KB · 6.1 ms** | **-95% · 6.8x faster** |
@@ -101,7 +101,7 @@ Scroll-driven life story recorded from the production build (`pnpm record`, 2× 
 
 ### Docker (Recommended)
 
-Runs in a hardened, read-only Debian-slim Rust + Vite container (`213 MB`) with embedded SQLite (`/app/data/aiyu.db`) behind Nginx — no external database needed.
+Runs in a hardened, read-only Debian-slim Rust + Vite container (`207 MB`) with embedded SQLite (`/app/data/aiyu.db`) behind Nginx — no external database needed.
 
 ```bash
 git clone https://github.com/aiyu-ayaan/Aiyu.git && cd Aiyu
@@ -121,7 +121,7 @@ Open **Portfolio** at `http://localhost` and **Admin** at `http://localhost/admi
 
 ### Local Development
 
-**Prerequisites:** Node 24+, `pnpm`, stable Rust toolchain (`cargo`), and `libheif1` (optional, for HEIC uploads). No external database is needed — SQLite (`data/aiyu.db`) is created, migrated, and seeded automatically on first start.
+**Prerequisites:** Node 24.15+, `pnpm`, stable Rust toolchain (`cargo`), and `libheif1` (optional, for HEIC uploads). No external database is needed — SQLite (`data/aiyu.db`) is created, migrated, and seeded automatically on first start.
 
 ```bash
 git clone https://github.com/aiyu-ayaan/Aiyu.git && cd Aiyu

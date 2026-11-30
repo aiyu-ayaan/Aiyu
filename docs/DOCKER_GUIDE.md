@@ -9,11 +9,11 @@ Aiyu runs in Docker as a single compiled Rust (`aiyu-server`) + Vite (React 19) 
 
 ## Container Image
 
-The multi-stage [Dockerfile](../Dockerfile) produces a **`debian:bookworm-slim`** runtime image (~213 MB):
+The multi-stage [Dockerfile](../Dockerfile) produces a **`debian:trixie-slim`** runtime image (~207 MB):
 
-1. **Stage 1 (`node:24-bookworm-slim`)** — Installs workspace dependencies and runs `pnpm run web:build` to produce the static Vite bundle (`web/dist`). Node.js is build-time only and is **not** included in the final image.
-2. **Stage 2 (`rust:1-slim-bookworm`)** — Compiles `server/` in release mode (`cargo build --release --locked`) into `/app/aiyu-server`.
-3. **Stage 3 (`debian:bookworm-slim`)** — Minimal runtime containing:
+1. **Stage 1 (`node:26-trixie-slim`)** — Installs workspace dependencies and runs `pnpm run web:build` to produce the static Vite bundle (`web/dist`). Node.js is build-time only and is **not** included in the final image.
+2. **Stage 2 (`rust:1-slim-trixie`)** — Compiles `server/` in release mode (`cargo build --release --locked`) into `/app/aiyu-server`.
+3. **Stage 3 (`debian:trixie-slim`)** — Minimal runtime containing:
    - `/app/aiyu-server`, `/app/web/dist`, `/app/public`, and `/app/package.json`
    - `ca-certificates` and `libheif1` (loaded at runtime to decode HEIC/HEIF uploads)
    - Non-root user `aiyu:aiyu` (UID/GID `1001`, matching previous images so existing volumes remain writable)
