@@ -235,8 +235,8 @@ importers:
         specifier: ^2.1.2
         version: 2.1.2(gsap@3.15.1)(react@19.3.1)
       '@hyperframes/player':
-        specifier: ^0.8.231
-        version: 0.8.231(@types/node@26.6.11)
+        specifier: ^0.9.106
+        version: 0.9.106(@types/node@26.6.11)
       '@tailwindcss/typography':
         specifier: ^0.5.20
         version: 0.5.20(tailwindcss@4.3.5)
@@ -310,6 +310,9 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0(jiti@2.7.0))
+      '@hyperframes/core':
+        specifier: 0.9.106
+        version: 0.9.106(@types/node@26.6.11)
       '@playwright/test':
         specifier: ^1.65.1
         version: 1.65.1
@@ -747,20 +750,23 @@ packages:
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
 
-  '@hyperframes/core@0.8.231':
-    resolution: {integrity: sha512-+8JvJgTPkobqozS+7ShSbsKQSAH37Yla3V3s97gM93xojYyl/FanqD5cOXePzAOGKyp32Hdj7NVf/ndE8gk66g==}
+  '@hyperframes/core@0.9.106':
+    resolution: {integrity: sha512-s9xcXOz3wl39g+3CK4qyAyZ/wjEwoQ9TFZT34cSQVct/GfWbHpdthJTs6vgiCJLBB1JlzC+92x0yRr55+wCQFg==}
 
-  '@hyperframes/lint@0.8.231':
-    resolution: {integrity: sha512-ky7idOeKQdkZ6YfJaOS6+Kknbury7OBbyJpdkUwUrasdhqY7M0zrmcxJmrEdew4ouL9fu2Scv12XIN4KCDBvsQ==}
+  '@hyperframes/lint@0.9.106':
+    resolution: {integrity: sha512-MOcV39pkMMEVc46BCzwSVGRGxWzKzQ7LEkashWfZYhxSVrSQE9vVGsk/0knq1sgg77kKhfG6kqGszKd5dcQ2sg==}
 
-  '@hyperframes/parsers@0.8.231':
-    resolution: {integrity: sha512-+Dg3lQftcVH9OzNgcIsKm5bfOGuPySaUpBto1Ixgtv479+r7b0SHRI72JIVMuZjuAgSnCsU/XptVS7yZ0Vyglw==}
+  '@hyperframes/parsers@0.9.106':
+    resolution: {integrity: sha512-9jSpzosw8TFZbpCGgRhIqbGL0X7+0ePzGBwhK1eB1++2sB7nhr5TGTdMhJv6/LnPCRTiO/LUfttMAZ0xkd7XfQ==}
 
-  '@hyperframes/player@0.8.231':
-    resolution: {integrity: sha512-VBEFF0sBJE0bdtRbliTwX5LZqhRDlz/NJiZh3BVIuIC6YxtmGHsrVdMliIPvMQC/E4pvMzNDKHvoEjrTLkVMtg==}
+  '@hyperframes/player@0.9.106':
+    resolution: {integrity: sha512-n3EDoAiKdHD9beJ46opWmf6CjaHTyyXagtAupsxJnc7mWdmQWcCT0o4nBCff9UuUwq0ZAdie38x2G0uyXuHc+A==}
 
-  '@hyperframes/studio-server@0.8.231':
-    resolution: {integrity: sha512-bAaVZniaCassabgRqRhYhZQ0yJQKGqD88on9pxibFp4azUqs9DluBWZLi9SbYt0t7UuIMLOe7E6rYLaZ7pfCFg==}
+  '@hyperframes/share@0.9.106':
+    resolution: {integrity: sha512-mDbqrJeHvRHXUOGOXMHJ83SGOOxk/M/1J+Sfqxv1v5bK2xdvUx8EyuFO84txbMvkiymhkTfj1KJ+yKct72XP5A==}
+
+  '@hyperframes/studio-server@0.9.106':
+    resolution: {integrity: sha512-fBvmGGZ8bGkV1wDafUO161lTZESDbo4QYfhFbcBA8dj+DiK53Q1eA67rtfJYAIV8THvhaayV1e33HBgyHptXYw==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -1600,6 +1606,10 @@ packages:
   css-select@7.0.0:
     resolution: {integrity: sha512-snmjEVXy+1LnwXdxhYvTMj1d9tOh4HxkA1YmoayVBeeyR2C14Pum7fcxJIm4SswYspVy866eYNwlH6xC3/VH5g==}
     engines: {node: '>=20.19.0'}
+
+  css-tree@3.2.1:
+    resolution: {integrity: sha512-X7sjQzceUhu1u7Y/ylrRZFU2FS6LRiFVp6rKLPg23y3x3c3DOKAwuXGDp+PAGjh6CSnCjYeAul8pcT8bAl+lSA==}
+    engines: {node: ^10 || ^12.20.0 || ^14.13.0 || >=15.0.0}
 
   css-what@8.0.0:
     resolution: {integrity: sha512-DH0Bqq3DNp5tdOReuNyAA+Ev4Y2GS5FMbZpeTLP6C4CDi0h5nL0BmUPChXw3o/qbHLDWHl49sbNqQVY7bMSDdw==}
@@ -2459,6 +2469,9 @@ packages:
   mdast-util-to-string@4.0.0:
     resolution: {integrity: sha512-0H44vDimn51F0YwvxSJSm0eCDOJTRlmN0R1yBh4HLj9wiV1Dn0QoXGbvFAWj2hSItVTlCmBF1hqKlIyUBVFLPg==}
 
+  mdn-data@2.27.1:
+    resolution: {integrity: sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ==}
+
   micromark-core-commonmark@2.0.4:
     resolution: {integrity: sha512-wxEeE8v8XVvOrxn1TZj74qYhAtTQsSqufHVS3uNVyT1MupXxhyaHk8/9xDNPh9BmL77QNDgWTkZ3RsYHB2ry7w==}
 
@@ -2645,6 +2658,9 @@ packages:
 
   parse5-parser-stream@8.1.1:
     resolution: {integrity: sha512-hMcVbbUJcQmP8rURWUdYrT1flRiBiBVjq/RYGguJpDUgIXSqdYKlE0CxthmdMWoSlBAuL5bUBa73g0pttSy7Hw==}
+
+  parse5@8.0.1:
+    resolution: {integrity: sha512-z1e/HMG90obSGeidlli3hj7cbocou0/wa5HacvI3ASx34PecNjNQeaHNo5WIZpWofN9kgkqV1q5YvXe3F0FoPw==}
 
   parse5@8.1.1:
     resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
@@ -3601,12 +3617,12 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@hyperframes/core@0.8.231(@types/node@26.6.11)':
+  '@hyperframes/core@0.9.106(@types/node@26.6.11)':
     dependencies:
       '@chenglou/pretext': 0.0.5
-      '@hyperframes/lint': 0.8.231
-      '@hyperframes/parsers': 0.8.231
-      '@hyperframes/studio-server': 0.8.231(@types/node@26.6.11)
+      '@hyperframes/lint': 0.9.106
+      '@hyperframes/parsers': 0.9.106
+      '@hyperframes/studio-server': 0.9.106(@types/node@26.6.11)
       acorn: 8.19.0
       linkedom: 0.18.15
       postcss: 8.5.34
@@ -3617,19 +3633,20 @@ snapshots:
       - '@types/node'
       - canvas
 
-  '@hyperframes/lint@0.8.231':
+  '@hyperframes/lint@0.9.106':
     dependencies:
-      '@hyperframes/parsers': 0.8.231
+      '@hyperframes/parsers': 0.9.106
       acorn: 8.19.0
       acorn-walk: 8.3.5
       htmlparser2: 10.1.0
+      ignore: 5.3.2
       linkedom: 0.18.15
       postcss: 8.5.34
       postcss-selector-parser: 7.2.1
     transitivePeerDependencies:
       - canvas
 
-  '@hyperframes/parsers@0.8.231':
+  '@hyperframes/parsers@0.9.106':
     dependencies:
       '@babel/parser': 7.29.15
       acorn: 8.19.0
@@ -3637,23 +3654,37 @@ snapshots:
       entities: 7.0.1
       linkedom: 0.18.15
       magic-string: 0.30.21
+      postcss: 8.5.34
       recast: 0.23.21
     transitivePeerDependencies:
       - canvas
 
-  '@hyperframes/player@0.8.231(@types/node@26.6.11)':
+  '@hyperframes/player@0.9.106(@types/node@26.6.11)':
     dependencies:
-      '@hyperframes/core': 0.8.231(@types/node@26.6.11)
+      '@hyperframes/core': 0.9.106(@types/node@26.6.11)
     transitivePeerDependencies:
       - '@types/node'
       - canvas
 
-  '@hyperframes/studio-server@0.8.231(@types/node@26.6.11)':
+  '@hyperframes/share@0.9.106':
     dependencies:
-      '@hyperframes/core': 0.8.231(@types/node@26.6.11)
-      '@hyperframes/parsers': 0.8.231
+      '@hyperframes/parsers': 0.9.106
+      acorn: 8.19.0
+      acorn-walk: 8.3.5
+      css-tree: 3.2.1
+      ignore: 5.3.2
+      linkedom: 0.18.15
+    transitivePeerDependencies:
+      - canvas
+
+  '@hyperframes/studio-server@0.9.106(@types/node@26.6.11)':
+    dependencies:
+      '@hyperframes/core': 0.9.106(@types/node@26.6.11)
+      '@hyperframes/parsers': 0.9.106
+      '@hyperframes/share': 0.9.106
       hono: 4.13.23
       linkedom: 0.18.15
+      parse5: 8.0.1
       postcss: 8.5.34
       postcss-selector-parser: 7.2.1
     optionalDependencies:
@@ -4308,6 +4339,11 @@ snapshots:
       domhandler: 6.0.1
       domutils: 4.0.2
       nth-check: 3.0.1
+
+  css-tree@3.2.1:
+    dependencies:
+      mdn-data: 2.27.1
+      source-map-js: 1.2.4
 
   css-what@8.0.0: {}
 
@@ -5423,6 +5459,8 @@ snapshots:
     dependencies:
       '@types/mdast': 4.0.4
 
+  mdn-data@2.27.1: {}
+
   micromark-core-commonmark@2.0.4:
     dependencies:
       decode-named-character-reference: 1.3.0
@@ -5734,6 +5772,10 @@ snapshots:
   parse5-parser-stream@8.1.1:
     dependencies:
       parse5: 8.1.1
+
+  parse5@8.0.1:
+    dependencies:
+      entities: 8.1.0
 
   parse5@8.1.1:
     dependencies:
