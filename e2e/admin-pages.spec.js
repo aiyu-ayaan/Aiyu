@@ -45,7 +45,7 @@ function resolve(route) {
     const seg = route.split('/');
     const section = seg[2];
     return seg
-        .map((s) => (s === '[docId]' ? ids.legalDoc : s.startsWith('[') ? ids[section] : s))
+        .map((s) => (s === '[docId]' ? (ids.legalDoc ?? 'undefined') : s.startsWith('[') ? (ids[section] ?? 'undefined') : s))
         .join('/');
 }
 
