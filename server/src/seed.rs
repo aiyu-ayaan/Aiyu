@@ -54,7 +54,7 @@ pub async fn run(state: &AppState, mode: Mode) -> anyhow::Result<()> {
 
 async fn content(db: &mut SqliteConnection, seed: &Value, ai_page: &Value) -> anyhow::Result<()> {
     for table in ["Project", "Deployment", "About", "Home", "Header", "Social"] {
-        sqlx::query(&format!(r#"DELETE FROM "{table}""#)).execute(&mut *db).await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(r#"DELETE FROM "{table}""#))).execute(&mut *db).await?;
     }
     for (table, key) in [(&PROJECT, "projects"), (&DEPLOYMENT, "deployments"), (&SOCIAL, "socials")] {
         for doc in seed[key].as_array().into_iter().flatten() {
@@ -66,7 +66,7 @@ async fn content(db: &mut SqliteConnection, seed: &Value, ai_page: &Value) -> an
     }
     // Settings the admin may already have saved are left alone.
     for (table, data) in [("Config", &seed["config"]), ("SeoConfig", &seed["seo"]), ("AiPage", ai_page)] {
-        let present: bool = sqlx::query_scalar(&format!(r#"SELECT EXISTS(SELECT 1 FROM "{table}")"#)).fetch_one(&mut *db).await?;
+        let present: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT EXISTS(SELECT 1 FROM "{table}")"#))).fetch_one(&mut *db).await?;
         if !present {
             document(db, table, data).await?;
         }

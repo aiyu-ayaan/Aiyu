@@ -80,11 +80,15 @@ impl From<&Grants> for Grants {
     }
 }
 
-/// Claims a route needs besides its own, because it changes those records too.
+/// Claims a route needs besides its own, because it reads or changes those records too.
 pub fn requires(entry: &CatalogEntry) -> &'static [&'static str] {
     match entry.claim {
         "github.sync.run" => &["projects.create", "projects.update"],
         "seo.fix.run" => &["blogs.update", "projects.update", "apps.update", "config.update"],
+        "projects.repository.link" => &["projects.update"],
+        "resume.publish" => &["config.update"],
+        // The analyzer sends the security audit log to the AI, and the AI log keeps what was sent.
+        "health.logs.analyze" | "ai.logs.read" => &["security.audit.read"],
         _ => &[],
     }
 }
@@ -226,10 +230,12 @@ const CRON_REDACTIONS: &[&str] = &["data.webhookEnv", "data.webhookUrl", "data.w
 /// A run log repeats the request that was sent, headers and body included.
 const CRON_LOG_REDACTIONS: &[&str] = &["data[].url", "data[].log"];
 
-/// Webhook URLs and tokens stripped from `GET /api/admin/notifications`.
+/// Webhook URLs and tokens stripped from `GET /api/admin/notifications`. An ntfy topic is a password too: on a
+/// public server, whoever knows it can read and send the notifications.
 const NOTIFICATIONS_REDACTIONS: &[&str] = &[
     "data.ntfy.token",
     "data.ntfy.serverUrl",
+    "data.ntfy.topic",
     "data.telegram.botToken",
     "data.discord.webhookUrl",
 ];

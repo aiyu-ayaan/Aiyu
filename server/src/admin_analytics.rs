@@ -82,7 +82,7 @@ async fn top_page(state: &AppState, path: String, views: i64) -> anyhow::Result<
         SECTIONS.iter().find_map(|s| path.strip_prefix(s.0).map(|slug| (slug, *s)))
     {
         let sql = format!(r#"SELECT "{name}", "{image}", "{text}" FROM "{table}" WHERE slug = $1 LIMIT 1"#);
-        let row: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(&sql).bind(slug).fetch_optional(&state.db).await?;
+        let row: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(slug).fetch_optional(&state.db).await?;
         match row {
             Some((a, b, c)) => (json!(a), json!(b), json!(c)),
             None => (json!(fallback[0]), json!(""), json!(fallback[1])),
@@ -119,7 +119,7 @@ async fn name_entities(state: &AppState, kind: &str, items: &mut [Value]) -> any
     let (table, title, image, text) = columns;
     let ids: Vec<String> = items.iter().filter_map(|i| i["id"].as_str().filter(|s| !s.is_empty()).map(str::to_string)).collect();
     let sql = format!(r#"SELECT id, {title}, {image}, {text} FROM "{table}" WHERE id IN (SELECT value FROM json_each($1))"#);
-    let rows: Vec<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(&sql).bind(db::json_list(&ids)).fetch_all(&state.db).await?;
+    let rows: Vec<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(db::json_list(&ids)).fetch_all(&state.db).await?;
     for item in items {
         let Some((_, title, image, text)) = rows.iter().find(|r| item["id"] == r.0.as_str()) else { continue };
         item["title"] = if kind == "gallery" { json!(gallery_title(title.as_deref())) } else { json!(title) };
@@ -144,7 +144,7 @@ async fn breakdown(state: &AppState, column: &str, since: NaiveDateTime) -> anyh
            WHERE "createdAt" >= $1 AND NOT "isBot" AND type = 'pageview' AND "{column}" IS NOT NULL
            GROUP BY "{column}" ORDER BY count(*) DESC"#
     );
-    Ok(sqlx::query_as(&sql).bind(Stamp(since)).fetch_all(&state.db).await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(Stamp(since)).fetch_all(&state.db).await?)
 }
 
 async fn dashboard(state: &AppState, range: &str, days: u64) -> anyhow::Result<Value> {

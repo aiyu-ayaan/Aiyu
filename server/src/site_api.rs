@@ -145,7 +145,7 @@ pub async fn active_theme(State(state): State<AppState>) -> Response {
     let slug = config["activeTheme"].as_str().filter(|s| !s.is_empty()).unwrap_or("vs-code-dark").to_string();
     let mut theme = match preset(&web.themes, &slug) {
         Some(t) => t.clone(),
-        None => match sqlx::query_scalar::<_, String>(&format!(r#"SELECT {} FROM "Theme" WHERE slug = $1 LIMIT 1"#, db::row_json("Theme")))
+        None => match sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(r#"SELECT {} FROM "Theme" WHERE slug = $1 LIMIT 1"#, db::row_json("Theme"))))
             .bind(&slug)
             .fetch_optional(&state.db)
             .await
@@ -176,7 +176,7 @@ pub async fn theme(State(state): State<AppState>, Path(id): Path<String>) -> Res
         return with_public_cache(Json(json!({ "success": true, "data": t })).into_response(), PUBLIC_MEDIUM);
     }
     let sql = format!(r#"SELECT {} FROM "Theme" WHERE slug = $1 OR id = $1 LIMIT 1"#, db::row_json("Theme"));
-    let row = sqlx::query_scalar::<_, String>(&sql)
+    let row = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql))
         .bind(&id)
         .fetch_optional(&state.db)
         .await;

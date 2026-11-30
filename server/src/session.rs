@@ -1,6 +1,7 @@
 //! Port of `src/lib/jwt.js`: the `session` cookie is an HS256 JWT signed with the raw JWT_SECRET bytes.
 //! The DB `Session` row check (revocation) is added with the data layer.
 
+use anyhow::Context;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 
@@ -20,11 +21,12 @@ pub struct SessionKeys {
 }
 
 impl SessionKeys {
-    pub fn new(jwt_secret: &str) -> Self {
-        Self {
-            enc: EncodingKey::from_secret(jwt_secret.as_bytes()),
-            dec: DecodingKey::from_secret(jwt_secret.as_bytes()),
-        }
+    /// An empty secret is refused: anyone could sign a session with it.
+    pub fn new(jwt_secret: &str) -> anyhow::Result<Self> {
+        Ok(Self {
+            enc: EncodingKey::from_secret(jwt_secret.as_bytes()).context("JWT_SECRET must not be empty")?,
+            dec: DecodingKey::from_secret(jwt_secret.as_bytes()).context("JWT_SECRET must not be empty")?,
+        })
     }
 
     /// Verify signature and expiry, as `jwtVerify(input, key, { algorithms: ['HS256'] })` does.

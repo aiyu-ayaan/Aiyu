@@ -89,7 +89,7 @@ pub async fn singleton(db: &Db, table: &str, timestamps: bool) -> Value {
 /// `singleton`, with database errors reported (the API answers 500 on those, pages render without the data).
 pub async fn try_singleton(db: &Db, table: &str, timestamps: bool) -> anyhow::Result<Value> {
     let sql = format!(r#"SELECT {} FROM "{table}" LIMIT 1"#, row_json(table));
-    let Some(raw) = sqlx::query_scalar::<_, String>(&sql).fetch_optional(db).await? else { return Ok(Value::Null) };
+    let Some(raw) = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql)).fetch_optional(db).await? else { return Ok(Value::Null) };
     let Value::Object(mut row) = serde_json::from_str::<Value>(&raw)? else { return Ok(Value::Null) };
     normalize_timestamps(&mut row);
     let mut out = match row.remove("data") {
@@ -109,7 +109,7 @@ pub async fn try_singleton(db: &Db, table: &str, timestamps: bool) -> anyhow::Re
 /// `table` and `rest` (WHERE/ORDER BY) are always constants from this crate.
 pub async fn client_rows(db: &Db, table: &str, rest: &str) -> anyhow::Result<Vec<Value>> {
     let sql = format!(r#"SELECT {} FROM "{table}" {rest}"#, row_json(table));
-    let rows: Vec<String> = sqlx::query_scalar(&sql).fetch_all(db).await?;
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_all(db).await?;
     rows.iter().map(|raw| Ok(to_client_row(serde_json::from_str(raw)?))).collect()
 }
 
@@ -209,9 +209,9 @@ pub async fn entity_by_identifier(db: &Db, table: &str, prefix: &str, base: &str
         return Ok(Lookup::NotFound);
     }
     let one = |cond: &str| format!(r#"SELECT {} FROM "{table}" WHERE {cond} LIMIT 1"#, row_json(table));
-    let mut found: Option<String> = sqlx::query_scalar(&one("slug = $1")).bind(norm).fetch_optional(db).await?;
+    let mut found: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(one("slug = $1"))).bind(norm).fetch_optional(db).await?;
     if found.is_none() {
-        found = sqlx::query_scalar(&one("id = $1")).bind(norm).fetch_optional(db).await?;
+        found = sqlx::query_scalar(sqlx::AssertSqlSafe(one("id = $1"))).bind(norm).fetch_optional(db).await?;
     }
     let row = match found {
         Some(raw) => to_client_row(serde_json::from_str(&raw)?),
@@ -221,7 +221,7 @@ pub async fn entity_by_identifier(db: &Db, table: &str, prefix: &str, base: &str
                 Some(r) => r,
                 None => {
                     // Old links to a renamed slug still reach Search and visitors: send them to the new one.
-                    let slugs: Vec<String> = sqlx::query_scalar(&format!(r#"SELECT slug FROM "{table}" WHERE slug <> ''"#)).fetch_all(db).await?;
+                    let slugs: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT slug FROM "{table}" WHERE slug <> ''"#))).fetch_all(db).await?;
                     return Ok(match renamed_slug(norm, &slugs) {
                         Some(slug) => Lookup::Redirect(format!("{base}/{slug}")),
                         None => Lookup::NotFound,
@@ -283,7 +283,7 @@ pub async fn product_path(db: &Db, deployment_id: &str) -> Option<String> {
 /// `getAppLinksForProject`: every app built from the project, pointing at its product page when it has one.
 pub async fn app_links_for_project(db: &Db, project_id: &str) -> anyhow::Result<Vec<Value>> {
     let sql = format!(r#"SELECT {} FROM "Deployment" WHERE "projectId" = $1 ORDER BY "displayOrder" ASC"#, row_json("Deployment"));
-    let rows = sqlx::query_scalar::<_, String>(&sql)
+    let rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql))
         .bind(project_id)
         .fetch_all(db)
         .await?;
@@ -307,7 +307,7 @@ pub async fn app_links_for_project(db: &Db, project_id: &str) -> anyhow::Result<
 pub async fn project_link_for_deployment(db: &Db, project_id: Option<&str>) -> Value {
     let Some(pid) = project_id.filter(|p| !p.is_empty()) else { return Value::Null };
     let sql = format!(r#"SELECT {} FROM "Project" WHERE id = $1"#, row_json("Project"));
-    let raw: Option<String> = sqlx::query_scalar(&sql).bind(pid).fetch_optional(db).await.unwrap_or(None);
+    let raw: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(pid).fetch_optional(db).await.unwrap_or(None);
     match raw.and_then(|r| serde_json::from_str::<Value>(&r).ok()).map(to_client_row) {
         Some(p) => json!({ "name": p["name"], "href": format!("/projects/{}", entity_slug(&p, "project")) }),
         None => Value::Null,
@@ -389,7 +389,7 @@ pub async fn blog_by_identifier(db: &Db, ident: &str) -> anyhow::Result<BlogLook
            LIMIT 1"#,
         row_json("Blog")
     );
-    let row: Option<(String,)> = sqlx::query_as(&sql)
+    let row: Option<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
     .bind(ident)
     .fetch_optional(db)
     .await?;

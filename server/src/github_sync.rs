@@ -447,7 +447,7 @@ pub async fn token(state: &AppState) -> anyhow::Result<Option<String>> {
 pub async fn linked_project(state: &AppState, full_name: &str) -> anyhow::Result<Value> {
     // GitHub names ignore case.
     let sql = format!(r#"SELECT {} FROM "Project" WHERE lower("repoFullName") = lower($1) ORDER BY "createdAt" LIMIT 1"#, db::row_json("Project"));
-    let raw: Option<String> = sqlx::query_scalar(&sql)
+    let raw: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
         .bind(full_name)
         .fetch_optional(&state.db)
         .await?;

@@ -144,7 +144,7 @@ async fn copy(source: &str, path: &Path) -> anyhow::Result<Vec<Copied>> {
         let mut hashes = Hashes::new();
         // `ctid`: keep the order rows come in when a query asks for none.
         let sql = format!(r#"SELECT row_to_json(t)::text FROM "{table}" t ORDER BY ctid"#);
-        let mut rows = sqlx::query_scalar::<_, String>(&sql).fetch(&mut *snapshot);
+        let mut rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql)).fetch(&mut *snapshot);
         while let Some(raw) = rows.try_next().await? {
             let Value::Object(mut row) = serde_json::from_str(&raw)? else { anyhow::bail!("{table}: unreadable row") };
             for (t, column) in IGNORED {
@@ -167,7 +167,7 @@ async fn copy(source: &str, path: &Path) -> anyhow::Result<Vec<Copied>> {
     for (table, source) in sources {
         let sql = format!(r#"SELECT {} FROM "{table}""#, db::row_json(table));
         let mut stored = Hashes::new();
-        let mut rows = sqlx::query_scalar::<_, String>(&sql).fetch(&sqlite);
+        let mut rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql)).fetch(&sqlite);
         while let Some(raw) = rows.try_next().await? {
             let Value::Object(row) = serde_json::from_str(&raw)? else { anyhow::bail!("{table}: unreadable copy") };
             let id = row["id"].as_str().unwrap_or_default().to_string();

@@ -87,7 +87,7 @@ const PROMPTS: &str = r#"SELECT json_group_array(json_object('id', id, 'title', 
         ORDER BY "displayOrder" ASC, "createdAt" DESC)
     FROM "AiPrompt""#;
 
-async fn list(db: &Db, sql: &str) -> anyhow::Result<Value> {
+async fn list(db: &Db, sql: &'static str) -> anyhow::Result<Value> {
     Ok(serde_json::from_str(&sqlx::query_scalar::<_, String>(sql).fetch_one(db).await?)?)
 }
 
@@ -147,8 +147,8 @@ async fn stats(db: &Db) -> Value {
     .fetch_one(db)
     .await;
     let top = |col: &str| format!(r#"SELECT "{col}", count("{col}") FROM "AiLog" GROUP BY "{col}" ORDER BY count("{col}") DESC LIMIT 1"#);
-    let model: Option<(String, i64)> = sqlx::query_as(&top("model")).fetch_optional(db).await.unwrap_or(None);
-    let provider: Option<(String, i64)> = sqlx::query_as(&top("provider")).fetch_optional(db).await.unwrap_or(None);
+    let model: Option<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(top("model"))).fetch_optional(db).await.unwrap_or(None);
+    let provider: Option<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(top("provider"))).fetch_optional(db).await.unwrap_or(None);
     let (calls, tokens, input, output, tokens7, calls7) = row.unwrap_or_default();
     json!({
         "totalCalls": calls, "totalTokens": tokens, "inputTokens": input, "outputTokens": output,

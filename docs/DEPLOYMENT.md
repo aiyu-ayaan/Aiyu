@@ -13,14 +13,14 @@ Aiyu is a compiled **Rust (Axum)** server serving a **Vite (React 19)** frontend
 
 Ideal for DigitalOcean, Hetzner, AWS EC2, Linode, Vultr, or any Linux host with Docker.
 
-- Uses [docker-compose.yml](../docker-compose.yml) with the pre-built `aiyuayaan/aiyu:latest` Debian-slim image (~213 MB) and `nginx:alpine`.
+- Uses [docker-compose.yml](../docker-compose.yml) with the pre-built `aiyuayaan/aiyu:latest` Debian-slim image (~207 MB) and `nginx:alpine`.
 - Persists SQLite (`sqlite_data` -> `/app/data/aiyu.db`) and uploads (`uploads_data` -> `/app/public/uploads`) in named Docker volumes.
 - Runs HTTP-only on port 80 behind upstream TLS termination (such as a Cloudflare Tunnel or edge proxy).
 - Full setup, environment variables, security hardening, and troubleshooting: **[Docker Guide](DOCKER_GUIDE.md)**.
 
 ### 2. Native Binary (Bare Metal / systemd)
 
-Build both the Vite frontend and Rust server on the host (requires Node.js 24 + pnpm for build, Rust toolchain, and `libheif1` at runtime for HEIC uploads):
+Build both the Vite frontend and Rust server on the host (requires Node.js 26 + pnpm for build, Rust toolchain, and `libheif1` at runtime for HEIC uploads):
 
 ```bash
 pnpm install --frozen-lockfile

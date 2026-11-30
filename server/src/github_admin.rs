@@ -7,7 +7,7 @@ use axum::{
     response::Response,
 };
 use chrono::Utc;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
@@ -39,7 +39,7 @@ fn refused() -> Response {
 
 async fn secret(state: &AppState, column: &str) -> anyhow::Result<Option<String>> {
     let sql = format!(r#"SELECT "{column}" FROM "Config" LIMIT 1"#);
-    let stored: Option<Option<String>> = sqlx::query_scalar(&sql).fetch_optional(&state.db).await?;
+    let stored: Option<Option<String>> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_optional(&state.db).await?;
     Ok(stored.flatten().filter(|s| !s.is_empty()))
 }
 

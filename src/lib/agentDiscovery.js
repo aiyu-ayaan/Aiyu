@@ -450,7 +450,7 @@ Streamable HTTP, stateless. The same token also works on the REST API if it was 
 
 - Tokens use the \`aiyu_agent_\` prefix and are created and revoked on \`/admin/tokens\` (see \`/auth.md\`).
 - A token holds one claim per allowed route, such as \`projects.create\`. Nothing else is open.
-- \`codemode.spec()\` lists only what the token may call; each operation names its \`x-claim\`, and \`x-requires\` for routes that change other records.
+- \`codemode.spec()\` lists only what the token may call; each operation names its \`x-claim\`, and \`x-requires\` for routes that read or change other records.
 - A refused call says what is missing: \`route not allowed: PUT /api/home (the token lacks the claim home.update)\`.
 - Secrets are redacted from replies and every change is recorded in the admin audit log.
 - Never available to any token: sign-in, tokens, database export, import and restore, Google Drive settings, creating cron jobs or changing where they send, cron secrets, saving notification channels, and AI provider keys.
@@ -463,7 +463,8 @@ A token made for the API calls the same routes directly:
 curl "${toAbsoluteSiteUrl('/api/projects')}" -H "Authorization: Bearer aiyu_agent_<token>"
 \`\`\`
 
-Only listed body fields are accepted. A missing claim, or a route no token may call, is \`403\`.
+Only listed body fields are accepted. A missing claim, or a route no token may call, is \`403\`. Addresses a token
+saves (\`hostedUrl\`, uptime targets) must be public. More than 120 requests a minute per token is \`429\`.
 
 ## Sandbox Globals
 

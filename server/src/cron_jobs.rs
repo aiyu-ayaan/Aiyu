@@ -70,7 +70,7 @@ const COLUMNS: &str = r#"id, name, schedule, action, "webhookUrl", "webhookUrlTy
     "retryType", "retryCount", "retryDelay""#;
 
 pub async fn find(state: &AppState, id: &str) -> anyhow::Result<Option<Job>> {
-    Ok(sqlx::query_as(&format!(r#"SELECT {COLUMNS} FROM "Cron" WHERE id = $1"#)).bind(id).fetch_optional(&state.db).await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(r#"SELECT {COLUMNS} FROM "Cron" WHERE id = $1"#))).bind(id).fetch_optional(&state.db).await?)
 }
 
 /// The zone schedules are read in (`Config.defaultTimezone`), UTC when unset or unknown.
@@ -233,27 +233,33 @@ fn setting(secrets: &Map<String, Value>, key: &str) -> (String, &'static str) {
     }
 }
 
-/// Save Page Now (SPN2): queue a capture of the site.
+/// Redirects are not followed: for an anonymous save the `Location` header is the snapshot.
+static ARCHIVE_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).user_agent("Aiyu-Task-Scheduler").build().expect("static client settings")
+});
+
+/// Capture the site: Save Page Now with the stored keys, else the anonymous form, which needs none.
 async fn archive(state: &AppState, started: Instant) -> anyhow::Result<String> {
     let secrets = secrets(state).await;
     let (access, source) = setting(&secrets, "IA_ACCESS_KEY");
     let (secret, _) = setting(&secrets, "IA_SECRET_KEY");
-    let missing: Vec<&str> = [("IA_ACCESS_KEY", &access), ("IA_SECRET_KEY", &secret)].iter().filter(|k| k.1.is_empty()).map(|k| k.0).collect();
-    anyhow::ensure!(
-        missing.is_empty(),
-        "Internet Archive credentials are not configured (missing {}). Generate S3 keys at https://archive.org/account/s3.php, then add them either in Manage Global Environment Secrets on /admin/config/crons, or to .env / prod.env.",
-        missing.join(" and ")
-    );
-    let target = site_url();
+    let keys = (!access.is_empty() && !secret.is_empty()).then_some((access.as_str(), secret.as_str()));
+    let report = save_page("https://web.archive.org", &site_url(), keys).await?;
+    let from = if keys.is_some() { format!("\nCredentials: IA_ACCESS_KEY read from {source}") } else { String::new() };
+    Ok(format!("{report}{from}\nTook {}ms.", started.elapsed().as_millis()))
+}
+
+/// `base` is the Archive's origin. A refused key (401) falls back to the anonymous form, so a stale key cannot stop
+/// the snapshot.
+async fn save_page(base: &str, target: &str, keys: Option<(&str, &str)>) -> anyhow::Result<String> {
+    let Some((access, secret)) = keys else { return save_anonymously(base, target).await };
     // The builder is not `Send`: finish it before any await.
-    let form = url::form_urlencoded::Serializer::new(String::new()).append_pair("url", &target).append_pair("capture_all", "1").finish();
-    let response = state
-        .http
-        .post("https://web.archive.org/save")
+    let form = url::form_urlencoded::Serializer::new(String::new()).append_pair("url", target).append_pair("capture_all", "1").finish();
+    let response = ARCHIVE_HTTP
+        .post(format!("{base}/save"))
         .header("authorization", format!("LOW {access}:{secret}"))
         .header("accept", "application/json")
         .header("content-type", "application/x-www-form-urlencoded")
-        .header("user-agent", "Aiyu-Task-Scheduler")
         .body(form)
         .timeout(WEBHOOK_TIMEOUT)
         .send()
@@ -264,20 +270,49 @@ async fn archive(state: &AppState, started: Instant) -> anyhow::Result<String> {
     let payload: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     let field = |k: &str| payload[k].as_str().filter(|v| !v.is_empty());
     if !ok {
-        let short: String = text.chars().take(200).collect();
-        let detail = field("message").or(field("error")).map(str::to_string).or(Some(short).filter(|s| !s.is_empty())).unwrap_or_else(|| "no response body".into());
+        let detail = field("message").or(field("error")).map(str::to_string).unwrap_or_else(|| excerpt(&text));
+        if status == 401 {
+            let report = save_anonymously(base, target).await?;
+            return Ok(format!("{report}\nThe keys were refused (HTTP 401: {detail}), so no key was used."));
+        }
         anyhow::bail!("Save Page Now returned HTTP {status}: {detail}");
     }
     if let (Some(message), None) = (field("message"), field("job_id")) {
         anyhow::bail!("Save Page Now rejected the request: {message}");
     }
-    let url = field("url").unwrap_or(&target);
+    let url = field("url").unwrap_or(target);
     let bare = url.split_once("://").map_or(url, |p| p.1);
     Ok(format!(
-        "Internet Archive snapshot queued in {}ms.\nTarget: {url}\nJob ID: {}\nCredentials: IA_ACCESS_KEY read from {source}\nVerify at https://web.archive.org/web/*/{bare}",
-        started.elapsed().as_millis(),
+        "Internet Archive snapshot queued (Save Page Now API).\nTarget: {url}\nJob ID: {}\nVerify at https://web.archive.org/web/*/{bare}",
         field("job_id").unwrap_or("not reported")
     ))
+}
+
+/// `GET /save/<url>`: a 302 to `/web/<timestamp>/<url>`, or the capture answered in place.
+async fn save_anonymously(base: &str, target: &str) -> anyhow::Result<String> {
+    let response = ARCHIVE_HTTP.get(format!("{base}/save/{target}")).timeout(WEBHOOK_TIMEOUT).send().await?;
+    let status = response.status();
+    let location = response.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let heading = format!("Internet Archive snapshot saved (anonymous).\nTarget: {target}");
+    if status.is_redirection() && location.contains("/web/") {
+        let snapshot = url::Url::parse("https://web.archive.org")?.join(location)?;
+        return Ok(format!("{heading}\nSnapshot: {snapshot}"));
+    }
+    if status.is_success() {
+        return Ok(format!("{heading}\nThe Archive answered HTTP {} without a snapshot address.", status.as_u16()));
+    }
+    anyhow::ensure!(
+        status.as_u16() != 429,
+        "Save Page Now returned HTTP 429: too many captures from this server. Wait before retrying, or add IA_ACCESS_KEY and IA_SECRET_KEY for a higher quota."
+    );
+    let text = limited_text(response).await?;
+    anyhow::bail!("Save Page Now returned HTTP {}: {}", status.as_u16(), excerpt(&text))
+}
+
+/// The start of a response body, for an error message.
+fn excerpt(text: &str) -> String {
+    let short: String = text.chars().take(200).collect();
+    if short.is_empty() { "no response body".into() } else { short }
 }
 
 // ── the actions ────────────────────────────────────────────────────────────────────────────────────────
@@ -536,7 +571,7 @@ pub fn start(state: AppState, job: Job) {
 
 async fn tick(state: &AppState, now: DateTime<Utc>) -> anyhow::Result<()> {
     let zone = zone(state).await;
-    let jobs: Vec<Job> = sqlx::query_as(&format!(r#"SELECT {COLUMNS} FROM "Cron" WHERE enabled"#)).fetch_all(&state.db).await?;
+    let jobs: Vec<Job> = sqlx::query_as(sqlx::AssertSqlSafe(format!(r#"SELECT {COLUMNS} FROM "Cron" WHERE enabled"#))).fetch_all(&state.db).await?;
     // Re-created jobs are picked up on the next tick.
     if let Err(err) = ensure_system_jobs(state, zone).await {
         tracing::error!(error = %err, "system cron jobs not restored");
@@ -595,6 +630,42 @@ mod tests {
     fn secrets_are_redacted() {
         let secrets = Map::from_iter([("T".to_string(), json!("s3cr3t")), ("E".to_string(), json!(""))]);
         assert_eq!(redact("https://x/s3cr3t?a=s3cr3t", &secrets), "https://x/[SECRET: T]?a=[SECRET: T]");
+    }
+
+    /// A stand-in for web.archive.org: anonymous saves redirect to a snapshot, SPN2 refuses the key `stale`.
+    async fn fake_archive() -> String {
+        use axum::{http::{HeaderMap, StatusCode, header}, response::IntoResponse, routing::{get, post}};
+        let app = axum::Router::new()
+            .route("/save", post(|headers: HeaderMap| async move {
+                if headers["authorization"] == "LOW stale:secret" {
+                    return (StatusCode::UNAUTHORIZED, r#"{"message":"bad key"}"#).into_response();
+                }
+                (StatusCode::OK, r#"{"url":"https://me.example","job_id":"spn2-1"}"#).into_response()
+            }))
+            .route("/save/{*target}", get(|| async {
+                (StatusCode::FOUND, [(header::LOCATION, "/web/20260925205139/http://me.example/")])
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        base
+    }
+
+    #[tokio::test]
+    async fn archive_works_without_keys() {
+        let base = fake_archive().await;
+        let log = save_page(&base, "https://me.example", None).await.unwrap();
+        assert!(log.contains("anonymous"), "{log}");
+        assert!(log.contains("/web/20260925205139/http://me.example/"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn archive_uses_keys_and_falls_back_when_they_are_refused() {
+        let base = fake_archive().await;
+        let queued = save_page(&base, "https://me.example", Some(("good", "secret"))).await.unwrap();
+        assert!(queued.contains("spn2-1"), "{queued}");
+        let fallback = save_page(&base, "https://me.example", Some(("stale", "secret"))).await.unwrap();
+        assert!(fallback.contains("anonymous") && fallback.contains("401") && !fallback.contains("secret"), "{fallback}");
     }
 
     #[test]

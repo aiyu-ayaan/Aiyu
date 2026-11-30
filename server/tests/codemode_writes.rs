@@ -410,6 +410,13 @@ async fn a_token_is_created_by_the_admin_and_limited_to_its_claims() {
     assert_eq!(status, StatusCode::OK);
     let events: Vec<String> = sqlx::query_scalar(r#"SELECT action FROM "AuditLog" WHERE action LIKE 'TOKEN_%' ORDER BY action"#).fetch_all(&app.state.db).await.unwrap();
     assert_eq!(events, ["TOKEN_CREATED", "TOKEN_REVOKED"]);
+    // Revoking again changes nothing and records nothing; an unknown token is not found.
+    let (status, _) = admin("DELETE", uri, Some(cookie.clone()), json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = admin("DELETE", "/api/admin/tokens/nope", Some(cookie.clone()), json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let revocations: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "AuditLog" WHERE action = 'TOKEN_REVOKED'"#).fetch_one(&app.state.db).await.unwrap();
+    assert_eq!(revocations, 1);
     sqlx::query(r#"UPDATE "AgentToken" SET "revokedAt" = NULL"#).execute(&app.state.db).await.unwrap();
 
     // A row that says it has claims and holds none is refused outright.

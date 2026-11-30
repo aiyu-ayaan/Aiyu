@@ -200,7 +200,7 @@ fn slug(row: &Row, prefix: &str) -> String {
 
 /// Everything that comes from the database: content pages, product and legal pages, and the collections' dates.
 async fn content_routes(state: &AppState, base: &str) -> anyhow::Result<(Changed, Vec<Entry>)> {
-    let rows = async |sql: &str| sqlx::query_as::<_, Row>(sql).fetch_all(&state.db).await;
+    let rows = async |sql: &'static str| sqlx::query_as::<_, Row>(sql).fetch_all(&state.db).await;
     // A post whose canonical names another live post is that post's duplicate: list only the canonical one.
     let blogs = rows(
         r#"SELECT b.id, COALESCE(b.slug, ''), b.title, b."updatedAt" FROM "Blog" b

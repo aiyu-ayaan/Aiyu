@@ -7,7 +7,7 @@ Local documentation for Aiyu (Rust/Axum + Vite/React 19 + SQLite), alongside sup
 ## Repository Guides
 
 ### Architecture, Deployment & Operations
-- **[Docker Guide](DOCKER_GUIDE.md)** — Multi-stage Debian-slim image (~213 MB), Compose files, SQLite & upload volumes, `aiyu-server healthcheck`, and hardening
+- **[Docker Guide](DOCKER_GUIDE.md)** — Multi-stage Debian-slim image (~207 MB), Compose files, SQLite & upload volumes, `aiyu-server healthcheck`, and hardening
 - **[Deployment Guide](DEPLOYMENT.md)** — Production deployment via Docker Compose or native binary
 - **[Architecture Diagram](ARCHITECTURE_DIAGRAM.md)** — System architecture (NGINX → Rust/Axum → SQLite + Vite/React 19)
 - **[SQLite Cutover Guide](../development/docs/SQLITE_CUTOVER.md)** — One-time migration from PostgreSQL to SQLite (`aiyu-server import-postgres`)

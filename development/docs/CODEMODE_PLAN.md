@@ -132,11 +132,24 @@ access.
 
 **Permissions (since 2026-11-28).** A token holds claims, one for each catalog route (`claim` in `catalog.rs`, pinned
 by `server/tests/fixtures/claims.txt`), stored in `AgentToken.claims` with `channels` (`api`, `mcp`;
-`0005_agent_token_claims.sql`). `requires` names the extra claims GitHub sync and SEO fix need. The same tokens work on
-the REST API through `codemode/gateway.rs`, which replaces the rule below that a token works only on Code Mode.
-Tokens made earlier (`read`, `write`, section levels) expand to claims and stay MCP only. Side effects that need no
-extra claim: deleting a project or app unlinks its children, publishing the resume writes the config, and the WebP
+`0005_agent_token_claims.sql`). The same tokens work on the REST API through `codemode/gateway.rs`, which replaces the
+rule below that a token works only on Code Mode. Tokens made earlier (`read`, `write`, section levels) expand to claims
+and stay MCP only. Side effects that need no extra claim: deleting a project or app unlinks its children, and the WebP
 migration rewrites references everywhere. The table below shows the levels those older tokens use.
+
+**Routes that need more than their own claim** (`requires` in `catalog.rs`):
+
+| Claim | Also needs |
+|---|---|
+| `github.sync.run` | `projects.create`, `projects.update` |
+| `seo.fix.run` | `blogs.update`, `projects.update`, `apps.update`, `config.update` |
+| `projects.repository.link` | `projects.update` |
+| `resume.publish` | `config.update` |
+| `health.logs.analyze`, `ai.logs.read` | `security.audit.read` |
+
+**Upgrading.** A `read` or `write` token made for every section already holds these. A token with section levels is
+refused on a route above when one of the other sections is missing, and the reply names the missing claim. Make a new
+token with that claim, then revoke the old one.
 
 | Admin section | Read | Write | Never |
 |---|---|---|---|

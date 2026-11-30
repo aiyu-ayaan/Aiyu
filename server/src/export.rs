@@ -196,7 +196,7 @@ async fn write_collection<W: tokio::io::AsyncWrite + Unpin>(db: &Db, c: &Collect
 
     // Table names come from the constant list above, never from the request.
     let sql = format!(r#"SELECT {} FROM "{}""#, crate::db::row_json(c.table), c.table);
-    let mut rows = sqlx::query_scalar::<_, String>(&sql).fetch(db);
+    let mut rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql)).fetch(db);
 
     let mut n = 0u64;
     out.write_all(b"[").await?;

@@ -5,42 +5,42 @@ edition = "2024"
 publish = false
 
 [dependencies]
-aes = "0.8"
+aes = "0.9"
 anyhow = "1"
-async_zip = { version = "0.0.17", features = ["tokio", "deflate"] }
+async_zip = { version = "0.0.19", features = ["tokio", "deflate"] }
 axum = { version = "0.8", features = ["multipart"] }
-base64 = "0.22"
+base64 = "0.23"
 boa_engine = { version = "0.22", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-cbc = { version = "0.1", features = ["alloc", "std"] }
+cbc = { version = "0.2", features = ["alloc"] }
 dotenvy = "0.15"
 futures-util = { version = "0.3", features = ["io"] }
 hex = "0.4"
 ipnet = "2"
-jsonwebtoken = "9"
-rand = "0.8"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "json", "macros"] }
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "json", "macros"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "signal", "sync", "time", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["io", "compat"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["compression-br", "compression-gzip", "fs", "set-header"] }
+tower-http = { version = "0.7", features = ["compression-br", "compression-gzip", "fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-hmac = "0.12"
+hmac = "0.13"
 regex = "1"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 ammonia = "4"
 url = "2"
 chrono-tz = { version = "0.10", features = ["case-insensitive"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
-fast_image_resize = "5"
-img-parts = "0.3"
-libwebp-sys = "0.9"
-libloading = "0.8"
+fast_image_resize = "6"
+img-parts = "0.4"
+libwebp-sys = "0.14"
+libloading = "0.9"
 libc = "0.2"
 crc32fast = "1"
 rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-streamable-http-server"] }

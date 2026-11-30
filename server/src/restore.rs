@@ -151,6 +151,8 @@ struct Entry {
     crc: u32,
 }
 
+// shortcut: this reader is deprecated for `read1`; move before async_zip removes it.
+#[allow(deprecated)]
 type Zip = async_zip::base::read::seek::ZipFileReader<tokio_util::compat::Compat<BufReader<tokio::fs::File>>>;
 
 struct Archive {
@@ -163,6 +165,7 @@ struct Archive {
 impl Archive {
     async fn open(path: &Path) -> Result<Self, RestoreError> {
         let file = BufReader::new(tokio::fs::File::open(path).await?);
+        #[allow(deprecated)]
         let zip = ZipFileReader::with_tokio(file).await.map_err(|e| bad(format!("Invalid or unsupported zip format: {e}")))?;
         let all = zip.file().entries();
         if all.len() > MAX_ENTRIES {
@@ -391,7 +394,7 @@ async fn kept(db: &mut SqliteConnection, collection: &Collection) -> anyhow::Res
         return Ok(vec![]);
     }
     let sql = format!(r#"SELECT {} FROM "{}""#, db::row_json(collection.table), collection.table);
-    let rows: Vec<String> = sqlx::query_scalar(&sql).fetch_all(db).await?;
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_all(db).await?;
     rows.iter()
         .map(|raw| {
             let Value::Object(mut row) = serde_json::from_str(raw)? else { anyhow::bail!("unreadable row") };
@@ -424,7 +427,7 @@ async fn replace_tables(state: &AppState, source: &mut Source) -> Result<Map<Str
         let mut rows = documents.into_iter().map(|d| row(collection, d)).collect::<anyhow::Result<Vec<_>>>()?;
         let old = kept(&mut transaction, collection).await?;
         carry_over(collection, &mut rows, &old);
-        sqlx::query(&format!(r#"DELETE FROM "{}""#, collection.table)).execute(&mut *transaction).await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(r#"DELETE FROM "{}""#, collection.table))).execute(&mut *transaction).await?;
         for row in &rows {
             db::insert_row(&mut *transaction, collection.table, row).await?;
         }

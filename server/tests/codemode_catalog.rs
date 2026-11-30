@@ -624,6 +624,21 @@ fn every_route_has_its_own_claim_and_released_names_stay() {
     assert_eq!(listed.join("\n"), recorded.trim_end(), "update tests/fixtures/claims.txt only to ADD claims or move a route");
 }
 
+/// A route that reads or writes another claim's records needs that claim too.
+#[test]
+fn routes_reaching_other_records_require_their_claims() {
+    for (claim, needed) in [
+        // The analyzer sends the security audit log to the AI, and the AI log keeps what was sent.
+        ("health.logs.analyze", "security.audit.read"),
+        ("ai.logs.read", "security.audit.read"),
+        ("projects.repository.link", "projects.update"),
+        ("resume.publish", "config.update"),
+    ] {
+        let entry = CATALOG.iter().find(|e| e.claim == claim).expect("known claim");
+        assert_eq!(Grants::of([claim]).missing(entry), [needed], "{claim}");
+    }
+}
+
 #[test]
 fn a_claim_opens_its_route_only() {
     for entry in CATALOG {

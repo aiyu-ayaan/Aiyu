@@ -27,7 +27,7 @@ use crate::{
         token::VerifiedToken,
     },
     db::{Stamp, new_id},
-    images, limit,
+    images, limit, net,
 };
 
 /// In-process authentication header for `codemode.request` dispatches.
@@ -226,6 +226,23 @@ fn check_body(entry: &CatalogEntry, body: &Value) -> Result<(), String> {
     }
 }
 
+/// The health checks fetch these addresses, so a token may set only public ones. The admin's session is not limited.
+/// shortcut: a name that later resolves to a private address (DNS rebinding) passes; closing that needs each saved
+/// address to record who wrote it.
+async fn check_urls(entry: &CatalogEntry, body: &Value) -> Result<(), String> {
+    let field = match entry.claim {
+        "health.targets.create" => "url",
+        "apps.create" | "apps.update" => "hostedUrl",
+        _ => return Ok(()),
+    };
+    let public = match body.get(field) {
+        None | Some(Value::Null) => true,
+        Some(Value::String(address)) => address.trim().is_empty() || net::public_address(address.trim()).await,
+        Some(_) => false,
+    };
+    if public { Ok(()) } else { Err(format!("body field `{field}` must be a public http(s) address")) }
+}
+
 /// Calls the route in process as the signed-in admin, and audits a change. Only for checked requests.
 #[allow(clippy::too_many_arguments)]
 async fn forward(
@@ -251,17 +268,17 @@ async fn forward(
         http_req.extensions_mut().insert(peer);
     }
 
-    // Dispatch directly to inner_router (bypassing only the external layers).
-    let res = crate::inner_router(state.clone())
-        .oneshot(http_req)
-        .await
-        .map_err(|e| format!("internal dispatch error: {e}"))?;
-
+    // Recorded first: a caller that hangs up cancels this future, and the change may already be made.
     if entry.scope != Scope::Read {
         let path = uri.split('?').next().unwrap_or(uri);
         record_write_audit(state, caller, token_name, via, entry.method, path).await;
     }
-    Ok(res)
+
+    // Dispatch directly to inner_router (bypassing only the external layers).
+    crate::inner_router(state.clone())
+        .oneshot(http_req)
+        .await
+        .map_err(|e| format!("internal dispatch error: {e}"))
 }
 
 async fn dispatch_request(
@@ -289,6 +306,7 @@ async fn dispatch_request(
     let body = obj.get("body").filter(|v| !v.is_null());
     if let Some(body) = body {
         check_body(entry, body)?;
+        check_urls(entry, body).await?;
     }
 
     let uri = match obj.get("query") {

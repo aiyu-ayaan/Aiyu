@@ -24,7 +24,7 @@ pub fn candidate(slug: &str) -> Option<String> {
 /// `getPublicLegalApp`: the app with only its published documents.
 pub async fn public_app(db: &Db, slug: &str) -> anyhow::Result<Option<Value>> {
     let sql = format!(r#"SELECT {} FROM "LegalApp" WHERE slug = $1"#, row_json("LegalApp"));
-    let row: Option<String> = sqlx::query_scalar(&sql).bind(slug).fetch_optional(db).await?;
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(slug).fetch_optional(db).await?;
     let Some(raw) = row else { return Ok(None) };
     let mut app = to_client_row(serde_json::from_str(&raw)?);
     let id = app["_id"].as_str().unwrap_or_default().to_string();
@@ -33,7 +33,7 @@ pub async fn public_app(db: &Db, slug: &str) -> anyhow::Result<Option<Value>> {
         r#"SELECT {} FROM "LegalDocument" WHERE "appId" = $1 AND published ORDER BY "displayOrder" ASC, "createdAt" DESC"#,
         row_json("LegalDocument")
     );
-    let docs = sqlx::query_scalar::<_, String>(&sql)
+    let docs = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql))
     .bind(&id)
     .fetch_all(db)
     .await?;
@@ -82,7 +82,7 @@ pub async fn linked_deployment(db: &Db, app: &Value) -> anyhow::Result<Value> {
 /// One row by id, client-shaped. `table` is a constant from this module.
 async fn by_id(db: &Db, table: &str, id: &str) -> anyhow::Result<Option<Value>> {
     let sql = format!(r#"SELECT {} FROM "{table}" WHERE id = $1"#, row_json(table));
-    let raw: Option<String> = sqlx::query_scalar(&sql).bind(id).fetch_optional(db).await?;
+    let raw: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(id).fetch_optional(db).await?;
     Ok(match raw {
         Some(r) => Some(to_client_row(serde_json::from_str(&r)?)),
         None => None,

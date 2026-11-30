@@ -1,8 +1,10 @@
 # Stage 1: the web bundle (Vite). Node is a build tool only: it is not in the final image.
-FROM node:24-bookworm-slim AS web
+FROM node:26-trixie-slim AS web
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN corepack enable \
+# Node 25 and later no longer ship Corepack, which installs the pnpm named in package.json.
+RUN npm install -g corepack@latest \
+    && corepack enable \
     && pnpm config set fetch-retries 5 \
     && pnpm config set fetch-retry-mintimeout 20000 \
     && pnpm config set fetch-retry-maxtimeout 120000 \
@@ -11,7 +13,7 @@ COPY . .
 RUN pnpm run web:build
 
 # Stage 2: the server
-FROM rust:1-slim-bookworm AS server
+FROM rust:1-slim-trixie AS server
 WORKDIR /server
 COPY server/Cargo.toml server/Cargo.lock ./
 COPY server/src ./src
@@ -19,12 +21,12 @@ COPY server/migrations ./migrations
 RUN cargo build --release --locked
 
 # Stage 3: runtime
-FROM debian:bookworm-slim AS runner
+FROM debian:trixie-slim AS runner
 WORKDIR /app
 
-# libheif1 decodes HEIC/HEIF uploads; aiyu-server loads it at run time.
+# libheif1 decodes HEIC/HEIF uploads; aiyu-server loads it at run time. Its HEVC decoder is a separate plugin.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libheif1 \
+    && apt-get install -y --no-install-recommends ca-certificates libheif1 libheif-plugin-libde265 \
     && rm -rf /var/lib/apt/lists/*
 
 # The ids of the earlier images, so existing volumes stay writable.

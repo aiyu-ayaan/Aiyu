@@ -43,6 +43,10 @@ Responses are compressed (brotli, gzip; zips, PDFs, fonts and video are skipped)
   both, and live 1 to 365 days. On REST, `codemode/gateway.rs` checks the claim and the body fields before any handler
   runs, redacts the reply and audits changes; routes outside the catalog refuse every token. Older read, write and
   section tokens keep their reach over MCP only.
+- Token requests may set only public addresses (`hostedUrl`, uptime targets). Uptime pings follow redirects within one
+  host, and the SEO crawl fetches only this site.
+- On REST a token makes 120 requests a minute, and an address with 30 refused tokens in a minute is turned away before
+  the token is looked up. A change is audited before its handler runs.
 - `/api/analytics/track` and sign-in are public.
 - `limited_api()` in `src/lib.rs` applies the API rate limit: add every new `POST`, `PUT`, `PATCH` or `DELETE`
   route there.

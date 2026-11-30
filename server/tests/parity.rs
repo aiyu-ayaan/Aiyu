@@ -39,18 +39,18 @@ fn wrong_key_or_garbage_decrypts_to_none() {
 #[test]
 fn verifies_node_signed_session_jwt() {
     let f = fixture();
-    let keys = SessionKeys::new(f["secret"].as_str().unwrap());
+    let keys = SessionKeys::new(f["secret"].as_str().unwrap()).unwrap();
     let token = f["jwt"].as_str().unwrap();
     // The fixture's 24h expiry has passed by the time tests run later, so check the signature + claims here.
     let claims = keys.verify_ignoring_exp(token).expect("node token must verify");
     assert_eq!(claims.jti.as_deref(), Some("00000000-0000-4000-8000-000000000000"));
     assert_eq!(claims.user["name"], "Admin");
-    assert!(SessionKeys::new("other").verify_ignoring_exp(token).is_none());
+    assert!(SessionKeys::new("other").unwrap().verify_ignoring_exp(token).is_none());
 }
 
 #[test]
 fn rejects_expired_and_accepts_fresh_tokens() {
-    let keys = SessionKeys::new("s");
+    let keys = SessionKeys::new("s").unwrap();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let mut claims = aiyu_server::session::Claims {
         user: serde_json::json!({"name": "Admin"}),
@@ -68,4 +68,9 @@ fn rejects_expired_and_accepts_fresh_tokens() {
 fn reads_session_cookie() {
     assert_eq!(session_cookie("a=1; session=tok.en; b=2"), Some("tok.en"));
     assert_eq!(session_cookie("sessionx=1"), None);
+}
+
+#[test]
+fn refuses_an_empty_session_secret() {
+    assert!(SessionKeys::new("").is_err());
 }

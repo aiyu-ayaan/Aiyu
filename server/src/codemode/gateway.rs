@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 use super::{
-    CallerContext, authorize_route, catalog::{apply_redactions, is_public}, check_body, check_query, examples::FORMS, forward,
+    CallerContext, authorize_route, catalog::{apply_redactions, is_public}, check_body, check_query, check_urls, examples::FORMS, forward,
     token::{Channel, has_access_token, verify_agent_token},
 };
 use crate::{AppState, limit};
@@ -24,6 +24,8 @@ const BODY_LIMIT: usize = 20 * 1024 * 1024;
 /// A reply that must be redacted is read whole.
 const REDACTED_REPLY_LIMIT: usize = 64 * 1024 * 1024;
 const FAILURES_PER_MINUTE: usize = 30;
+const REQUESTS_PER_MINUTE: usize = 120;
+const MINUTE: Duration = Duration::from_secs(60);
 
 fn refuse(status: StatusCode, message: impl Into<String>) -> Response {
     (status, Json(json!({ "success": false, "error": message.into() }))).into_response()
@@ -46,16 +48,17 @@ pub async fn gateway(State(state): State<AppState>, req: Request, next: Next) ->
 
 async fn serve(state: AppState, req: Request) -> Result<Response, Response> {
     let (parts, body) = req.into_parts();
-    let token = match verify_agent_token(&state, &parts.headers, Channel::Api).await {
-        Ok(token) => token,
-        Err(refused) => {
-            let ip = limit::client_ip(&state, &parts);
-            if !limit::check(&format!("token:{ip}"), FAILURES_PER_MINUTE, Duration::from_secs(60)) {
-                return Err(refuse(StatusCode::TOO_MANY_REQUESTS, "Too many refused requests. Please try again later."));
-            }
-            return Err(refused);
-        }
-    };
+    // An address that keeps failing is turned away before the database is asked again.
+    let failures = format!("token:{}", limit::client_ip(&state, &parts));
+    if limit::full(&failures, FAILURES_PER_MINUTE, MINUTE) {
+        return Err(refuse(StatusCode::TOO_MANY_REQUESTS, "Too many refused requests. Please try again later."));
+    }
+    let token = verify_agent_token(&state, &parts.headers, Channel::Api).await.inspect_err(|_| {
+        limit::check(&failures, FAILURES_PER_MINUTE, MINUTE);
+    })?;
+    if !limit::check(&format!("token-api:{}", token.id), REQUESTS_PER_MINUTE, MINUTE) {
+        return Err(refuse(StatusCode::TOO_MANY_REQUESTS, "This token has made too many requests. Please try again later."));
+    }
 
     let path = parts.uri.path();
     let entry = authorize_route(&token.grants, parts.method.as_str(), path).map_err(|why| refuse(StatusCode::FORBIDDEN, why))?;
@@ -80,6 +83,7 @@ async fn serve(state: AppState, req: Request) -> Result<Response, Response> {
         } else {
             let value: Value = serde_json::from_slice(&bytes).map_err(|_| refuse(StatusCode::BAD_REQUEST, "Invalid JSON body"))?;
             check_body(entry, &value).map_err(|why| refuse(StatusCode::BAD_REQUEST, why))?;
+            check_urls(entry, &value).await.map_err(|why| refuse(StatusCode::BAD_REQUEST, why))?;
             // Written out again, so the handler reads exactly what was checked (a repeated key, for one).
             (Some(HeaderValue::from_static("application/json")), Body::from(value.to_string()))
         }

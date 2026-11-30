@@ -14,10 +14,10 @@ use std::{path::Path, time::Duration};
 use Col::{Bool, Int, Json, List, Text, Time};
 
 pub type Db = sqlx::SqlitePool;
-pub type Query<'q> = sqlx::query::Query<'q, Sqlite, SqliteArguments<'q>>;
+pub type Query<'q> = sqlx::query::Query<'q, Sqlite, SqliteArguments>;
 
 /// Applied in order; `PRAGMA user_version` counts the ones a database has. Never edit a released file.
-const MIGRATIONS: &[&str] = &[
+const MIGRATIONS: &[&'static str] = &[
     include_str!("../migrations/0001_init.sql"),
     include_str!("../migrations/0002_agent_tokens.sql"),
     include_str!("../migrations/0003_clear_stale_links.sql"),
@@ -48,8 +48,8 @@ pub async fn migrate(db: &Db) -> anyhow::Result<()> {
         let current: i64 = sqlx::query_scalar("PRAGMA user_version").fetch_one(&mut *tx).await?;
         anyhow::ensure!(current <= MIGRATIONS.len() as i64, "the database is newer than this server (schema {current})");
         if current < version {
-            sqlx::raw_sql(sql).execute(&mut *tx).await.with_context(|| format!("migration {version}"))?;
-            sqlx::raw_sql(&format!("PRAGMA user_version = {version}")).execute(&mut *tx).await?;
+            sqlx::raw_sql(*sql).execute(&mut *tx).await.with_context(|| format!("migration {version}"))?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!("PRAGMA user_version = {version}"))).execute(&mut *tx).await?;
         }
         tx.commit().await?;
     }
@@ -82,7 +82,7 @@ impl Type<Sqlite> for Stamp {
 }
 
 impl<'q> Encode<'q, Sqlite> for Stamp {
-    fn encode_by_ref(&self, buf: &mut <Sqlite as sqlx::Database>::ArgumentBuffer<'q>) -> Result<IsNull, BoxDynError> {
+    fn encode_by_ref(&self, buf: &mut <Sqlite as sqlx::Database>::ArgumentBuffer) -> Result<IsNull, BoxDynError> {
         <String as Encode<Sqlite>>::encode(format_time(self.0), buf)
     }
 }
@@ -206,7 +206,7 @@ pub async fn insert_row<'e>(db: impl sqlx::Executor<'e, Database = Sqlite>, tabl
     let list = fields.iter().map(|f| format!(r#""{}""#, f.0)).collect::<Vec<_>>().join(", ");
     let marks = vec!["?"; fields.len()].join(", ");
     let sql = format!(r#"INSERT INTO "{table}" ({list}) VALUES ({marks}) RETURNING {}"#, row_json(table));
-    let mut query = sqlx::query(&sql);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for (name, col, value) in fields {
         query = bind(query, name, col, value.clone())?;
     }
@@ -219,7 +219,7 @@ pub async fn update_row<'e>(db: impl sqlx::Executor<'e, Database = Sqlite>, tabl
     anyhow::ensure!(!fields.is_empty(), "nothing to update");
     let set = fields.iter().map(|f| format!(r#""{}" = ?"#, f.0)).collect::<Vec<_>>().join(", ");
     let sql = format!(r#"UPDATE "{table}" SET {set} WHERE id = ? RETURNING {}"#, row_json(table));
-    let mut query = sqlx::query(&sql);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for (name, col, value) in fields {
         query = bind(query, name, col, value.clone())?;
     }
@@ -245,7 +245,7 @@ pub fn like(text: &str) -> String {
 
 /// A row id: `c` + time + 16 random base36 characters, the shape of the cuids of the older rows.
 pub fn new_id() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     let mut ms = chrono::Utc::now().timestamp_millis() as u64;
     let mut time = [b'0'; 8];
@@ -253,8 +253,8 @@ pub fn new_id() -> String {
         *d = DIGITS[(ms % 36) as usize];
         ms /= 36;
     }
-    let mut rng = rand::thread_rng();
-    let random = (0..16).map(|_| DIGITS[rng.gen_range(0..36)] as char);
+    let mut rng = rand::rng();
+    let random = (0..16).map(|_| DIGITS[rng.random_range(0..36)] as char);
     std::iter::once('c').chain(time.map(char::from)).chain(random).collect()
 }
 
@@ -307,7 +307,7 @@ mod tests {
         // The default time has the same shape as a bound one.
         assert_eq!(stored["updatedAt"].as_str().unwrap().len(), "2026-01-02T00:00:00.000".len());
         assert!(stored["updatedAt"].as_str().unwrap().contains('T'));
-        let read: String = sqlx::query_scalar(&format!(r#"SELECT {} FROM "Blog""#, row_json("Blog"))).fetch_one(&db).await.unwrap();
+        let read: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT {} FROM "Blog""#, row_json("Blog")))).fetch_one(&db).await.unwrap();
         assert_eq!(read, raw);
         let when: Stamp = sqlx::query_scalar(r#"SELECT "createdAt" FROM "Blog""#).fetch_one(&db).await.unwrap();
         assert_eq!(format_time(when.0), "2026-01-02T00:00:00.000");
