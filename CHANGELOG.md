@@ -1,5 +1,75 @@
 # Changelog
 
+## [7.0.2](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.1...v7.0.2) (2026-11-30)
+
+### Features
+
+* Add the access token screen
+* Use access tokens on the REST API
+* Grant access tokens one claim per route
+* Show the request payload of every route in the API reference
+* List every API route on the API reference page
+* Make MCP the only way in for agent tokens
+* Move agent access to its own MCP page
+* Serve Code Mode over MCP at /api/mcp
+* Per-section token permissions and opt-in admin operations
+* Link and unlink a project and a repository
+* Enhance code block rendering with syntax highlighting and clipboard functionality
+* Implement Rust admin API Code Mode, sandbox, tokens, and docs
+
+### Bug Fixes
+
+* Release the token security fixes and the full dependency upgrade
+* Reload the project after a link whose first sync fails
+* Redact the ntfy topic from token replies
+* Archive snapshot works without Internet Archive keys
+* Require a patched postcss-selector-parser
+* Record a revocation only once
+* Limit REST requests per token and failing addresses earlier
+* Audit a change before it is dispatched
+* Require the claims for the records a route reaches
+* Crawl only this site's pages
+* Keep tokens from pointing the server at private addresses
+* Keep public routes open to token holders and audit revocation
+* Give body fields their types in the spec
+* Check who owns a renamed repository and show the link at once
+* Add repository link operations and stop leaking cron requests
+* Match write allow lists to what the admin saves
+* Unlink apps and legal pages when their parent is deleted
+* Update release process to include manual dispatch and remove deprecated workflow
+* Archive snapshot works without Internet Archive keys
+
+### Other Changes
+
+* Merge: token security fixes, full dependency upgrade and CI repairs
+* Upgrade lucide-react to 1.84.0
+* Give CI the data the suite opens
+* Upgrade GitHub Actions and Docker base images
+* List the routes that need extra claims and how to upgrade a token
+* Merge: fix/archive-anonymous-save
+* Upgrade img-parts to 0.4
+* Upgrade sqlx to 0.9 with SQLite 3.54 or later
+* Upgrade reqwest, tower-http and the image crates
+* Upgrade jsonwebtoken to 12
+* Upgrade the Rust crypto, random and base64 crates
+* Update Rust lockfile and async_zip to latest compatible releases
+* Upgrade HyperFrames to 0.9.106 and republish the films
+* Upgrade pnpm to 12.23.0
+* Upgrade three to 0.187
+* Upgrade vitest 5, jsdom 31 and jest-dom 8
+* Upgrade react-router to 8
+* Upgrade framer-motion to 14
+* Upgrade npm packages to latest minor and patch releases
+* Describe address checks, request limits and audit order
+* Refuse revoked and expired tokens over REST
+* Describe claims, REST access and the token screen
+* Name the MCP endpoint in the skill index
+* Name the MCP endpoint in the token panel
+* Explain how to connect MCP clients
+* Describe token permissions, admin operations and linking
+* Remove legacy MCP server and references
+* Add compose file aliases for local and dev commands
+
 ## [7.0.1](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.0...v7.0.1) (2026-11-27)
 
 ### Bug Fixes
