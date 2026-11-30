@@ -17,7 +17,7 @@ dotenvy = "0.15"
 futures-util = { version = "0.3", features = ["io"] }
 hex = "0.4"
 ipnet = "2"
-jsonwebtoken = "9"
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 rand = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }

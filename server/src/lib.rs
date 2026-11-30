@@ -111,7 +111,7 @@ impl AppState {
             web,
             db: db::connect(&config.database_path, false),
             cipher: crypto::FieldCipher::new(&config.jwt_secret),
-            sessions: session::SessionKeys::new(&config.jwt_secret),
+            sessions: session::SessionKeys::new(&config.jwt_secret)?,
             config,
             codemode: codemode::sandbox::SandboxPool::default(),
             codemode_internal_secret: hex::encode(secret_bytes),
