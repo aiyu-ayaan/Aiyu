@@ -24,8 +24,16 @@ export default function ProjectGithubLink({ project }) {
             const res = await fetch(`/api/projects/${project._id}/github`, options);
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || 'The request failed');
-            if (data.sync?.status === 'error') throw new Error(`Linked, but the sync failed: ${data.sync.error}`);
-            toast(done, { success: true });
+            if (data.sync?.status === 'error') {
+                // The link is stored, so the page must reload either way.
+                await confirm({
+                    title: 'Linked, but the sync failed',
+                    message: `${data.sync.error} The page reloads; the next sync tries again.`,
+                    confirmText: 'Reload',
+                });
+            } else {
+                toast(done, { success: true });
+            }
             // Public reads may be served stale from the browser cache: refresh the one the editor loads.
             await fetch(`/api/projects/${project._id}`, { cache: 'reload' }).catch(() => {});
             // The form holds the old values; saving it now would overwrite what changed.
