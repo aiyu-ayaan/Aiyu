@@ -333,7 +333,7 @@ pub async fn logs(State(state): State<AppState>, RawQuery(q): RawQuery, headers:
         AND ($3 = '' OR "cronName" LIKE $4 ESCAPE '\' OR url LIKE $4 ESCAPE '\' OR log LIKE $4 ESCAPE '\')"#;
     let result: anyhow::Result<Value> = async {
         let sql = format!(r#"SELECT {} FROM "CronLog" {WHERE} ORDER BY "ranAt" DESC LIMIT $5 OFFSET $6"#, db::row_json("CronLog"));
-        let rows: Vec<String> = sqlx::query_scalar(&sql)
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(&status)
             .bind(&cron_id)
             .bind(&term)
@@ -343,7 +343,7 @@ pub async fn logs(State(state): State<AppState>, RawQuery(q): RawQuery, headers:
             .fetch_all(&state.db)
             .await?;
         let data = rows.iter().map(|raw| Ok(pages::to_client_row(serde_json::from_str(raw)?))).collect::<anyhow::Result<Vec<Value>>>()?;
-        let total: i64 = sqlx::query_scalar(&format!(r#"SELECT count(*) FROM "CronLog" {WHERE}"#))
+        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT count(*) FROM "CronLog" {WHERE}"#)))
             .bind(&status)
             .bind(&cron_id)
             .bind(&term)

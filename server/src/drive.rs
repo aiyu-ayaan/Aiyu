@@ -602,7 +602,7 @@ fn job_json(job: Option<&Value>, default_schedule: &str) -> Value {
 
 async fn job(state: &AppState, action: &str) -> anyhow::Result<Option<Value>> {
     let sql = format!(r#"SELECT {} FROM "Cron" WHERE action = $1 LIMIT 1"#, db::row_json("Cron"));
-    let raw: Option<String> = sqlx::query_scalar(&sql).bind(action).fetch_optional(&state.db).await?;
+    let raw: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(action).fetch_optional(&state.db).await?;
     raw.map(|r| Ok(pages::to_client_row(serde_json::from_str(&r)?))).transpose()
 }
 

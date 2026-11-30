@@ -296,7 +296,7 @@ async fn rewrite_references(state: &AppState, old: &str, new: &str) -> anyhow::R
     for (_, _, table, ..) in SECTIONS {
         let json = db::row_json(table);
         let sql = format!(r#"SELECT {json} FROM "{table}" WHERE instr({json}, $1) > 0"#);
-        let rows: Vec<String> = sqlx::query_scalar(&sql).bind(old).fetch_all(&mut *transaction).await?;
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(old).fetch_all(&mut *transaction).await?;
         for raw in rows {
             let Value::Object(row) = serde_json::from_str::<Value>(&raw)? else { continue };
             let mut changed = Map::new();
@@ -464,8 +464,8 @@ pub async fn migrate(State(state): State<AppState>, headers: HeaderMap) -> Respo
 
 async fn gallery_batch(state: &AppState, batch: i64, skip: i64) -> anyhow::Result<Value> {
     const MISSING: &str = r#"FROM "Gallery" WHERE thumbnail IS NULL OR thumbnail = ''"#;
-    let rows: Vec<(String, String)> = sqlx::query_as(&format!("SELECT id, src {MISSING} LIMIT $1 OFFSET $2")).bind(batch).bind(skip).fetch_all(&state.db).await?;
-    let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) {MISSING}")).fetch_one(&state.db).await?;
+    let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT id, src {MISSING} LIMIT $1 OFFSET $2"))).bind(batch).bind(skip).fetch_all(&state.db).await?;
+    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {MISSING}"))).fetch_one(&state.db).await?;
     let (mut success, mut errors) = (0, Vec::new());
     for (id, src) in &rows {
         let one: anyhow::Result<()> = async {

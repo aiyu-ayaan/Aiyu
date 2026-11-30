@@ -295,7 +295,7 @@ fn unknown_project() -> Response {
 
 /// A number below every existing one, so a new entry lists first.
 async fn first_position(db: &Db, table: &str, column: &str) -> anyhow::Result<i64> {
-    let min: Option<i32> = sqlx::query_scalar(&format!(r#"SELECT min("{column}") FROM "{table}""#)).fetch_one(db).await?;
+    let min: Option<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT min("{column}") FROM "{table}""#))).fetch_one(db).await?;
     Ok(min.map_or(0, |m| i64::from(m) - 1))
 }
 
@@ -386,7 +386,7 @@ async fn update_entry(state: AppState, id: String, req: Request, entry: &Entry) 
 async fn remove_unlinking(db: &Db, entry: &Entry, id: &str) -> anyhow::Result<Option<Value>> {
     let (table, column) = entry.linked_from;
     let mut tx = db::begin(db).await?;
-    sqlx::query(&format!(r#"UPDATE "{table}" SET "{column}" = NULL WHERE "{column}" = $1"#)).bind(id).execute(&mut *tx).await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(r#"UPDATE "{table}" SET "{column}" = NULL WHERE "{column}" = $1"#))).bind(id).execute(&mut *tx).await?;
     let row = write::delete(&mut *tx, entry.table.name, id).await?;
     tx.commit().await?;
     Ok(row)
@@ -439,14 +439,14 @@ async fn reorder(state: AppState, req: Request, entry: &Entry) -> Response {
     let result: anyhow::Result<bool> = async {
         let list = db::json_list(&ids);
         let sql = format!(r#"SELECT count(*) FROM "{table}" WHERE id IN (SELECT value FROM json_each($1))"#);
-        let known: i64 = sqlx::query_scalar(&sql).bind(&list).fetch_one(&state.db).await?;
+        let known: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(&list).fetch_one(&state.db).await?;
         if known != ids.len() as i64 {
             return Ok(false);
         }
         // `key` is the position in the list.
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             r#"UPDATE "{table}" AS t SET "displayOrder" = o.key, "updatedAt" = $2 FROM json_each($1) AS o WHERE t.id = o.value"#
-        ))
+        )))
         .bind(&list)
         .bind(Stamp(Utc::now().naive_utc()))
         .execute(&state.db)

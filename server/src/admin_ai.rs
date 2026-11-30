@@ -192,7 +192,7 @@ fn column(rule: Rule, input: &Value, name: &str) -> anyhow::Result<Option<Value>
 }
 
 async fn exists(db: &Db, table: &str, what: &str, id: &str) -> anyhow::Result<()> {
-    let found: bool = sqlx::query_scalar(&format!(r#"SELECT EXISTS(SELECT 1 FROM "{table}" WHERE id = $1)"#)).bind(id).fetch_one(db).await?;
+    let found: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT EXISTS(SELECT 1 FROM "{table}" WHERE id = $1)"#))).bind(id).fetch_one(db).await?;
     if !found {
         return Err(Refused(StatusCode::NOT_FOUND, format!("{what} not found.")).into());
     }
@@ -218,7 +218,7 @@ pub(crate) async fn create(state: &AppState, entry: &Entry, input: Value) -> any
             let category = data.get("categoryId").and_then(Value::as_str);
             let within = if category.is_some() { r#"WHERE "categoryId" = $1"# } else { "" };
             let sql = format!(r#"SELECT min("displayOrder") FROM "{}" {within}"#, entry.table.name);
-            let mut query = sqlx::query_scalar(&sql);
+            let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
             if let Some(category) = category {
                 query = query.bind(category);
             }
@@ -282,7 +282,7 @@ pub(crate) async fn seed(state: &AppState, defaults: &Value) -> anyhow::Result<V
     };
     let pick = |kind: &str, key: &str| section(source, kind, key).or_else(|| section(defaults, kind, key)).unwrap_or_default();
     let empty = async |table: &str| -> anyhow::Result<bool> {
-        Ok(!sqlx::query_scalar::<_, bool>(&format!(r#"SELECT EXISTS(SELECT 1 FROM "{table}")"#)).fetch_one(db).await?)
+        Ok(!sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(format!(r#"SELECT EXISTS(SELECT 1 FROM "{table}")"#))).fetch_one(db).await?)
     };
     let add = async |table: &'static Table, doc: Value| write::insert(db, table, write::prepare(table, &doc)?).await;
     let (mut skills, mut recommendations, mut credits, mut prompts) = (0, 0, 0, 0);

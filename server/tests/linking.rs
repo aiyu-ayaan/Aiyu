@@ -101,7 +101,7 @@ fn deployment(id: &str, project_id: &str) -> Value {
 }
 
 async fn link_of(app: &TestApp, table: &str, column: &str, id: &str) -> Option<String> {
-    sqlx::query_scalar(&format!(r#"SELECT "{column}" FROM "{table}" WHERE id = $1"#)).bind(id).fetch_one(&app.state.db).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT "{column}" FROM "{table}" WHERE id = $1"#))).bind(id).fetch_one(&app.state.db).await.unwrap()
 }
 
 #[tokio::test]

@@ -257,7 +257,7 @@ fn format_row(row: TokenRow) -> Value {
 }
 
 async fn row_by_id(state: &AppState, id: &str) -> Result<TokenRow, sqlx::Error> {
-    sqlx::query_as(&format!(r#"SELECT {COLUMNS} FROM "AgentToken" WHERE id = $1"#)).bind(id).fetch_one(&state.db).await
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(r#"SELECT {COLUMNS} FROM "AgentToken" WHERE id = $1"#))).bind(id).fetch_one(&state.db).await
 }
 
 /// `GET /api/admin/tokens`: every token (never its hash).
@@ -266,7 +266,7 @@ pub async fn list_tokens(State(state): State<AppState>, headers: HeaderMap) -> R
         return res;
     }
     let rows: Result<Vec<TokenRow>, _> =
-        sqlx::query_as(&format!(r#"SELECT {COLUMNS} FROM "AgentToken" ORDER BY "createdAt" DESC, id DESC"#)).fetch_all(&state.db).await;
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(r#"SELECT {COLUMNS} FROM "AgentToken" ORDER BY "createdAt" DESC, id DESC"#))).fetch_all(&state.db).await;
     match rows {
         Ok(rows) => {
             let tokens: Vec<Value> = rows.into_iter().map(format_row).collect();

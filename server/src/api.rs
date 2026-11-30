@@ -216,7 +216,7 @@ pub async fn deployments(State(state): State<AppState>) -> Response {
 /// One client-shaped row by id. `table` is a constant from this module.
 async fn row_by_id(state: &AppState, table: &str, id: &str) -> anyhow::Result<Option<Value>> {
     let sql = format!(r#"SELECT {} FROM "{table}" WHERE id = $1"#, db::row_json(table));
-    let raw: Option<String> = sqlx::query_scalar(&sql).bind(id).fetch_optional(&state.db).await?;
+    let raw: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(id).fetch_optional(&state.db).await?;
     Ok(match raw {
         Some(r) => Some(pages::to_client_row(serde_json::from_str(&r)?)),
         None => None,
@@ -440,7 +440,7 @@ async fn blogs_admin(state: &AppState, p: &std::collections::HashMap<String, Str
     let id_of = |b: &Value| b["_id"].as_str().unwrap_or_default().to_string();
     let data: Vec<Value> = if sort_key == "views" {
         // Rank every matching post by views (ties keep the table order, like the JS sort), then load one page.
-        let ids: Vec<String> = sqlx::query_scalar(&format!(r#"SELECT id FROM "Blog" {filter}"#)).fetch_all(&state.db).await?;
+        let ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT id FROM "Blog" {filter}"#))).fetch_all(&state.db).await?;
         let views = blog_views(state, &ids).await?;
         let mut ranked = ids.clone();
         ranked.sort_by(|a, b| {
@@ -449,7 +449,7 @@ async fn blogs_admin(state: &AppState, p: &std::collections::HashMap<String, Str
         });
         let page_ids: Vec<String> = ranked.into_iter().skip(offset as usize).take(limit as usize).collect();
         let sql = format!(r#"SELECT {} FROM "Blog" WHERE id IN (SELECT value FROM json_each($1))"#, db::row_json("Blog"));
-        let rows = sqlx::query_scalar::<_, String>(&sql).bind(db::json_list(&page_ids)).fetch_all(&state.db).await?;
+        let rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql)).bind(db::json_list(&page_ids)).fetch_all(&state.db).await?;
         let mut by_id: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
         for r in rows {
             let v = pages::to_client_row(serde_json::from_str(&r)?);
@@ -507,7 +507,7 @@ pub async fn blog(State(state): State<AppState>, axum::extract::Path(id): axum::
         }
         let one = |cond: &str| format!(r#"SELECT {} FROM "Blog" WHERE {cond} LIMIT 1"#, db::row_json("Blog"));
         for cond in ["slug = $1", "lower(slug) = lower($1)", "id = $1"] {
-            if let Some(raw) = sqlx::query_scalar::<_, String>(&one(cond)).bind(ident).fetch_optional(&state.db).await? {
+            if let Some(raw) = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(one(cond))).bind(ident).fetch_optional(&state.db).await? {
                 return Ok(Some(pages::to_client_row(serde_json::from_str(&raw)?)));
             }
         }
@@ -519,7 +519,7 @@ pub async fn blog(State(state): State<AppState>, axum::extract::Path(id): axum::
         });
         match hit {
             Some((bid, ..)) => {
-                let raw: String = sqlx::query_scalar(&one("id = $1")).bind(bid).fetch_one(&state.db).await?;
+                let raw: String = sqlx::query_scalar(sqlx::AssertSqlSafe(one("id = $1"))).bind(bid).fetch_one(&state.db).await?;
                 Ok(Some(pages::to_client_row(serde_json::from_str(&raw)?)))
             }
             None => Ok(None),
@@ -630,7 +630,7 @@ pub async fn ai_prompts(State(state): State<AppState>) -> Response {
 /// Client rows of `table` whose `fk` is `id`, in `order`. `table`, `fk`, `order` are constants from this module.
 async fn children(state: &AppState, table: &str, fk: &str, id: &str, order: &str) -> anyhow::Result<Vec<Value>> {
     let sql = format!(r#"SELECT {} FROM "{table}" WHERE "{fk}" = $1 ORDER BY {order}"#, db::row_json(table));
-    let rows: Vec<String> = sqlx::query_scalar(&sql).bind(id).fetch_all(&state.db).await?;
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(id).fetch_all(&state.db).await?;
     rows.iter().map(|r| Ok(pages::to_client_row(serde_json::from_str(r)?))).collect()
 }
 

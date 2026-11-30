@@ -70,7 +70,7 @@ const COLUMNS: &str = r#"id, name, schedule, action, "webhookUrl", "webhookUrlTy
     "retryType", "retryCount", "retryDelay""#;
 
 pub async fn find(state: &AppState, id: &str) -> anyhow::Result<Option<Job>> {
-    Ok(sqlx::query_as(&format!(r#"SELECT {COLUMNS} FROM "Cron" WHERE id = $1"#)).bind(id).fetch_optional(&state.db).await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(r#"SELECT {COLUMNS} FROM "Cron" WHERE id = $1"#))).bind(id).fetch_optional(&state.db).await?)
 }
 
 /// The zone schedules are read in (`Config.defaultTimezone`), UTC when unset or unknown.
@@ -536,7 +536,7 @@ pub fn start(state: AppState, job: Job) {
 
 async fn tick(state: &AppState, now: DateTime<Utc>) -> anyhow::Result<()> {
     let zone = zone(state).await;
-    let jobs: Vec<Job> = sqlx::query_as(&format!(r#"SELECT {COLUMNS} FROM "Cron" WHERE enabled"#)).fetch_all(&state.db).await?;
+    let jobs: Vec<Job> = sqlx::query_as(sqlx::AssertSqlSafe(format!(r#"SELECT {COLUMNS} FROM "Cron" WHERE enabled"#))).fetch_all(&state.db).await?;
     // Re-created jobs are picked up on the next tick.
     if let Err(err) = ensure_system_jobs(state, zone).await {
         tracing::error!(error = %err, "system cron jobs not restored");

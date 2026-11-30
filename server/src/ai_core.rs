@@ -78,7 +78,7 @@ fn head(text: &str, units: usize) -> String {
 /// The stored configuration with its secret columns (`getSingleton(..., { withSecrets: true })`), or null.
 pub(crate) async fn stored_config(state: &AppState) -> anyhow::Result<Value> {
     let sql = format!(r#"SELECT {} FROM "Config" LIMIT 1"#, db::row_json("Config"));
-    let raw: Option<String> = sqlx::query_scalar(&sql).fetch_optional(&state.db).await?;
+    let raw: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_optional(&state.db).await?;
     let Some(raw) = raw else { return Ok(Value::Null) };
     let mut row: Map<String, Value> = serde_json::from_str(&raw)?;
     let mut out = match row.shift_remove("data") {

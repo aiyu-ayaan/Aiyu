@@ -37,7 +37,7 @@ pub async fn audit_log(State(state): State<AppState>, RawQuery(q): RawQuery, hea
                ORDER BY "createdAt" DESC, id DESC LIMIT $5"#,
             db::row_json("AuditLog")
         );
-        let rows: Vec<String> = sqlx::query_scalar(&sql)
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
         .bind(&category)
         .bind(&action)
         .bind(db::like(&action))

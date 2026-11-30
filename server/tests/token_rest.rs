@@ -121,8 +121,8 @@ async fn send(app: &TestApp, auth: &str, method: &str, uri: &str, body: Option<V
     call(app, auth, method, uri, "application/json", body.map_or_else(String::new, |b| b.to_string()), 1).await
 }
 
-async fn count(app: &TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&app.state.db).await.unwrap()
+async fn count(app: &TestApp, sql: impl Into<String>) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.into())).fetch_one(&app.state.db).await.unwrap()
 }
 
 #[tokio::test]
@@ -343,7 +343,7 @@ async fn uptime_checks_follow_redirects_only_within_a_host() {
     let (status, body) = send(&app, &auth, "POST", "/api/admin/health/uptime/check", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let code = async |label: &str| {
-        count(&app, &format!(r#"SELECT "statusCode" FROM "UptimeCheck" WHERE label = '{label}'"#)).await
+        count(&app, format!(r#"SELECT "statusCode" FROM "UptimeCheck" WHERE label = '{label}'"#)).await
     };
     assert_eq!((code("away").await, code("same").await), (302, 200), "{body}");
     assert_eq!(other_hits.load(Ordering::SeqCst), 0);
@@ -404,7 +404,7 @@ async fn revoked_and_expired_tokens_are_refused() {
         let auth = api_token(&app, &["projects.list"]).await;
         let (status, _) = send(&app, &auth, "GET", "/api/projects", None).await;
         assert_eq!(status, StatusCode::OK);
-        sqlx::query(&format!(r#"UPDATE "AgentToken" SET "{column}" = $1"#))
+        sqlx::query(sqlx::AssertSqlSafe(format!(r#"UPDATE "AgentToken" SET "{column}" = $1"#)))
             .bind(Stamp(Utc::now().naive_utc() - TimeDelta::seconds(1)))
             .execute(&app.state.db)
             .await

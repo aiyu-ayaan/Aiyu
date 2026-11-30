@@ -141,7 +141,7 @@ async fn app_with_docs(db: &Db, id: &str) -> anyhow::Result<Value> {
         r#"SELECT {} FROM "LegalDocument" WHERE "appId" = $1 ORDER BY "displayOrder" ASC, "createdAt" DESC"#,
         db::row_json("LegalDocument")
     );
-    let rows: Vec<String> = sqlx::query_scalar(&sql).bind(id).fetch_all(db).await?;
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(id).fetch_all(db).await?;
     let documents = rows.iter().map(|r| Ok(pages::to_client_row(serde_json::from_str(r)?))).collect::<anyhow::Result<Vec<_>>>()?;
     app["documents"] = documents.into();
     Ok(app)
