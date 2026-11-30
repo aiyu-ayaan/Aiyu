@@ -230,10 +230,12 @@ const CRON_REDACTIONS: &[&str] = &["data.webhookEnv", "data.webhookUrl", "data.w
 /// A run log repeats the request that was sent, headers and body included.
 const CRON_LOG_REDACTIONS: &[&str] = &["data[].url", "data[].log"];
 
-/// Webhook URLs and tokens stripped from `GET /api/admin/notifications`.
+/// Webhook URLs and tokens stripped from `GET /api/admin/notifications`. An ntfy topic is a password too: on a
+/// public server, whoever knows it can read and send the notifications.
 const NOTIFICATIONS_REDACTIONS: &[&str] = &[
     "data.ntfy.token",
     "data.ntfy.serverUrl",
+    "data.ntfy.topic",
     "data.telegram.botToken",
     "data.discord.webhookUrl",
 ];

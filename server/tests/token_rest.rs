@@ -413,3 +413,68 @@ async fn revoked_and_expired_tokens_are_refused() {
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{column}: {body}");
     }
 }
+
+/// Plants a `LEAK-` marker wherever a secret is stored, then reads everything a token holding every claim can.
+#[tokio::test]
+async fn no_route_returns_a_stored_secret() {
+    let app = test_app().await;
+    let far = "2999-01-01T00:00:00.000";
+    let account = app.state.cipher.encrypt(r#"{"client_email":"bot@example.com","private_key":"LEAK-google-key"}"#).unwrap();
+    // Sealed columns hold text that does not decrypt, so no handler calls an outside service with it.
+    let rows = [
+        ("Config", json!({
+            "id": "config1",
+            "data": {
+                "gdriveConfig": { "clientSecret": "LEAK-gdrive-secret", "refreshToken": "LEAK-gdrive-refresh" },
+                "ai": { "gatewayApiKey": "LEAK-gateway-key", "providers": [{ "id": "p", "name": "n", "type": "openai", "apiKey": "LEAK-provider-key" }] },
+                "n8nWebhookUrl": "https://n8n.invalid/LEAK-n8n-url",
+                "n8nWebhookAuthKey": "LEAK-n8n-key",
+            },
+            "encryptedGithubToken": "LEAK-github-token", "encryptedGithubWebhookSecret": "LEAK-webhook-secret",
+            "encryptedGeminiApiKey": "LEAK-gemini", "encryptedGroqApiKey": "LEAK-groq", "encryptedOpenRouterApiKey": "LEAK-openrouter",
+            "blogApiTokenHash": "LEAK-blog-hash",
+        })),
+        ("NotificationConfig", json!({
+            "id": "n1",
+            "data": {
+                "enabled": false,
+                "ntfy": { "enabled": false, "serverUrl": "https://LEAK-ntfy-server.invalid", "topic": "LEAK-ntfy-topic", "token": "LEAK-ntfy-token" },
+                "telegram": { "enabled": false, "botToken": "LEAK-bot-token", "chatId": "1" },
+                "discord": { "enabled": false, "webhookUrl": "https://discord.invalid/LEAK-discord" },
+            },
+        })),
+        ("Cron", json!({
+            "id": "cron1", "name": "job", "type": "custom", "schedule": "0 0 * * *", "enabled": false, "action": "prune_sessions",
+            "webhookUrl": "https://hook.invalid/LEAK-cron-url", "webhookHeaders": [{ "key": "authorization", "value": "LEAK-cron-header" }],
+            "webhookBody": "LEAK-cron-body", "webhookEnv": [{ "key": "A", "value": "LEAK-cron-env" }], "lastRunLog": "LEAK-cron-log",
+        })),
+        ("CronEnv", json!({ "id": "env1", "data": { "env": [{ "key": "A", "value": "LEAK-global-env" }] } })),
+        ("CronLog", json!({ "id": "log1", "cronId": "cron1", "cronName": "job", "action": "webhook", "status": "success", "url": "https://hook.invalid/LEAK-log-url", "log": "LEAK-log-text", "ranAt": far })),
+        ("SeoConfig", json!({ "id": "seo1", "data": {}, "encryptedGoogleServiceAccount": account })),
+        ("McpConfig", json!({ "id": "mcp1", "data": {}, "mcpTokenHash": "LEAK-mcp-hash" })),
+        ("Session", json!({ "id": "s1", "jti": "LEAK-session-jti", "label": "laptop", "lastSeenAt": far, "expiresAt": far })),
+        ("AgentToken", json!({ "id": "t1", "name": "other", "tokenHash": "LEAK-token-hash", "lastFour": "abcd", "scope": "read", "expiresAt": far })),
+    ];
+    for (table, row) in rows {
+        db::insert_row(&app.state.db, table, row.as_object().unwrap()).await.unwrap();
+    }
+    let claims: Vec<&str> = CATALOG.iter().map(|e| e.claim).collect();
+    let auth = api_token(&app, &claims).await;
+
+    // Every read, and the writes that answer with the stored record.
+    let writes = [("PUT", "/api/config", json!({ "siteTitle": "x" })), ("PUT", "/api/admin/crons/cron1", json!({ "enabled": false }))];
+    let reads = CATALOG.iter().filter(|e| e.method == "GET").map(|e| ("GET", e.path.replace("{id}", "cron1"), None));
+    let mut leaks = Vec::new();
+    for (index, (method, uri, body)) in reads.chain(writes.map(|(m, u, b)| (m, u.to_string(), Some(b)))).enumerate() {
+        // A new address now and then keeps clear of the per-address limits.
+        let body = body.map_or_else(String::new, |b: Value| b.to_string());
+        let (status, reply) = call(&app, &auth, method, &uri, "application/json", body, (index / 20) as u8 + 20).await;
+        assert_ne!(status, StatusCode::TOO_MANY_REQUESTS, "{uri}");
+        let text = reply.to_string();
+        for marker in text.split("LEAK-").skip(1) {
+            let name: String = marker.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            leaks.push(format!("{method} {uri}: LEAK-{name}"));
+        }
+    }
+    assert!(leaks.is_empty(), "{leaks:#?}");
+}
