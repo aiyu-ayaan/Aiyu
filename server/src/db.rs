@@ -245,7 +245,7 @@ pub fn like(text: &str) -> String {
 
 /// A row id: `c` + time + 16 random base36 characters, the shape of the cuids of the older rows.
 pub fn new_id() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     let mut ms = chrono::Utc::now().timestamp_millis() as u64;
     let mut time = [b'0'; 8];
@@ -253,8 +253,8 @@ pub fn new_id() -> String {
         *d = DIGITS[(ms % 36) as usize];
         ms /= 36;
     }
-    let mut rng = rand::thread_rng();
-    let random = (0..16).map(|_| DIGITS[rng.gen_range(0..36)] as char);
+    let mut rng = rand::rng();
+    let random = (0..16).map(|_| DIGITS[rng.random_range(0..36)] as char);
     std::iter::once('c').chain(time.map(char::from)).chain(random).collect()
 }
 

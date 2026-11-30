@@ -7,7 +7,7 @@ use axum::{
     http::{StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::{io::AsyncWriteExt, sync::Semaphore};
@@ -47,10 +47,10 @@ fn sanitize(name: &str) -> String {
 fn secure_filename(original: &str) -> String {
     let extension = sanitize(original).rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     let extension = if ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"].contains(&extension.as_str()) { extension.as_str() } else { "bin" };
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    let random: String = (0..11).map(|_| DIGITS[rng.gen_range(0..36)] as char).collect();
-    format!("{}-{random}-{}.{extension}", chrono::Utc::now().timestamp_millis(), rng.gen_range(0..1_000_000))
+    let random: String = (0..11).map(|_| DIGITS[rng.random_range(0..36)] as char).collect();
+    format!("{}-{random}-{}.{extension}", chrono::Utc::now().timestamp_millis(), rng.random_range(0..1_000_000))
 }
 
 fn extension(name: &str) -> &str {

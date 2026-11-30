@@ -5,24 +5,24 @@ edition = "2024"
 publish = false
 
 [dependencies]
-aes = "0.8"
+aes = "0.9"
 anyhow = "1"
 async_zip = { version = "0.0.19", features = ["tokio", "deflate"] }
 axum = { version = "0.8", features = ["multipart"] }
-base64 = "0.22"
+base64 = "0.23"
 boa_engine = { version = "0.22", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-cbc = { version = "0.1", features = ["alloc", "std"] }
+cbc = { version = "0.2", features = ["alloc"] }
 dotenvy = "0.15"
 futures-util = { version = "0.3", features = ["io"] }
 hex = "0.4"
 ipnet = "2"
 jsonwebtoken = "9"
-rand = "0.8"
+rand = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-sha2 = "0.10"
+sha2 = "0.11"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "json", "macros"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "signal", "sync", "time", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["io", "compat"] }
@@ -30,7 +30,7 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["compression-br", "compression-gzip", "fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-hmac = "0.12"
+hmac = "0.13"
 regex = "1"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 ammonia = "4"
