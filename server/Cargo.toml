@@ -38,7 +38,7 @@ url = "2"
 chrono-tz = { version = "0.10", features = ["case-insensitive"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 fast_image_resize = "6"
-img-parts = "0.3"
+img-parts = "0.4"
 libwebp-sys = "0.14"
 libloading = "0.9"
 libc = "0.2"
