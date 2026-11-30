@@ -34,7 +34,7 @@ const SYSTEM_TASK_DESCRIPTIONS = {
     github_project_sync:
         'Refreshes every project linked to a GitHub repository (stars, forks, last push, status, README). Repos with no changes since the last run cost one API call and no write; fields you edited by hand stay pinned.',
     archive_snapshot:
-        'Submits the site base URL ($site) to the Internet Archive Save Page Now API, preserving a public snapshot. Requires IA_ACCESS_KEY and IA_SECRET_KEY in the environment.',
+        'Submits the site base URL ($site) to the Internet Archive Save Page Now API, preserving a public snapshot. Works without keys; IA_ACCESS_KEY and IA_SECRET_KEY, if set, raise the quota.',
 };
 
 const TIMEZONES = [
