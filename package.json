@@ -79,7 +79,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@hyperframes/core": "0.9.106",
+    "@hyperframes/core": "0.10.9",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
