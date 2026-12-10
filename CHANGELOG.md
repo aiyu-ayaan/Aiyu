@@ -1,5 +1,27 @@
 # Changelog
 
+## [7.0.3](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.2...v7.0.3) (2026-12-10)
+
+### Features
+
+* Link the owner's other sites from home, footer and /network
+* Describe each app by the platforms it ships on
+* Publish the admin-set location to search engines and AI agents
+
+### Bug Fixes
+
+* Release location SEO, the network sites section, app platforms and analytics fixes
+* Merge old split paths in the analytics top-pages list
+* Normalise page paths and drop malformed beacons
+* Record every entity view during client-side navigation
+* Count in-site navigation as internal traffic
+* Keep bot views out of the daily rollup
+* Start new projects as In Progress
+
+### Other Changes
+
+* Merge: location SEO, network sites, app platforms and analytics fixes
+
 ## [7.0.2](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.1...v7.0.2) (2026-11-30)
 
 ### Features
