@@ -158,6 +158,7 @@ async fn record(state: &AppState, parts: &Parts, client: &str, payload: &Value) 
     let now = Utc::now().naive_utc();
     let day = now.format("%Y-%m-%d").to_string();
     let hash = visitor_hash(&SALT, client, &ua, &day);
+    let is_bot = BOT.is_match(&ua);
 
     let edge = ["cf-ipcountry", "x-vercel-ip-country", "x-geo-country"].iter().map(|h| header_str(&parts.headers, h)).find(|v| !v.is_empty());
     let country = match edge {
@@ -190,11 +191,17 @@ async fn record(state: &AppState, parts: &Parts, client: &str, payload: &Value) 
     .bind(country)
     .bind(hash)
     .bind(clean(&payload["sessionId"], 64))
-    .bind(BOT.is_match(&ua))
+    .bind(is_bot)
     .bind(meta.to_string())
     .bind(Stamp(now))
     .execute(&state.db)
     .await?;
+
+    // Bots keep their raw event (the dashboard's "bot views") but stay out of the rollup that feeds the human
+    // totals, the daily chart and the blog view counts.
+    if is_bot {
+        return Ok(());
+    }
 
     // Daily rollup: the site-wide bucket of the type, plus the entity's own.
     let mut buckets = vec![("", "")];
