@@ -16,6 +16,7 @@ const CHAPTERS = [
     { id: 'v2-showcase', label: 'workspaces', accent: 'var(--accent-cyan)' },
     { id: 'v2-projects', label: 'projects', accent: 'var(--accent-cyan)' },
     { id: 'v2-blogs', label: 'notes', accent: 'var(--accent-purple)' },
+    { id: 'v2-network', label: 'network', accent: 'var(--accent-orange)' },
     { id: 'v2-continue', label: 'continue', accent: 'var(--accent-pink)' },
 ];
 

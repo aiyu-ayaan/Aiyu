@@ -183,7 +183,7 @@ const CONFIG_WRITE_FIELDS: &[&str] = &[
     "blogAutomationMessage", "showBlogViewCount", "enableBlogReviewEngine", "customTestKeywords",
     "projectsTitle", "projectsSubtitle", "galleryTitle", "gallerySubtitle", "desktopWallpaper",
     "desktopDeviceName", "desktopOsVersion", "activeTheme", "activeThemeVariant",
-    "allowThemeSwitching", "perPageThemes", "adminSectionStages",
+    "allowThemeSwitching", "perPageThemes", "adminSectionStages", "sites",
 ];
 
 const PROJECT_CREATE_FIELDS: &[&str] = &[
@@ -659,7 +659,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         claim: "config.read",
         scope: Scope::Read,
         section: "Config",
-        admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings"],
+        admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings", "/admin/network"],
         summary: "Get site configuration (Desktop, Terminal, Settings, Config; secrets redacted)",
         params: &[],
         allowed_body_fields: &[],
@@ -1673,7 +1673,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         claim: "config.update",
         scope: Scope::Write,
         section: "Config",
-        admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings"],
+        admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings", "/admin/network"],
         summary: "Update allow-listed site configuration fields (no secrets or webhooks)",
         params: &[],
         allowed_body_fields: CONFIG_WRITE_FIELDS,

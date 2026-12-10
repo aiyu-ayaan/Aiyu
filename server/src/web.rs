@@ -374,6 +374,55 @@ pub async fn gallery(State(state): State<AppState>, req: Request) -> Response {
     section(&web, &state, &req, site, &sec, page, fallback).await
 }
 
+/// The visible sites of Admin → Network (`pages::public_sites`), as crawler HTML: one followed link per site.
+fn site_links(config: &Value, skip_current: bool) -> String {
+    let sites = config["sites"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let s = |v: &Value, k: &str| escape(v[k].as_str().unwrap_or_default());
+    sites
+        .iter()
+        .filter(|site| !(skip_current && site["current"] == Value::Bool(true)))
+        .map(|site| format!(r#"<li><a href="{}" rel="noopener">{}</a> ({}) {}</li>"#, s(site, "url"), s(site, "name"), s(site, "host"), s(site, "description")))
+        .collect()
+}
+
+/// `/network`: every site the owner runs. No sites, no page, so search engines never index an empty list.
+pub async fn network(State(state): State<AppState>, req: Request) -> Response {
+    let web = web_or_next!(state, req);
+    let req = req.into_parts().0;
+    let site = Site::load(&state).await;
+    let sites = site.config["sites"].as_array().cloned().unwrap_or_default();
+    if sites.is_empty() {
+        return not_found_page(&web, &state, &req).await;
+    }
+    let items: Vec<Value> = sites
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let mut item = json!({ "@type": "WebSite", "name": s["name"], "url": s["url"] });
+            if s["description"].as_str().is_some_and(|d| !d.is_empty()) {
+                item["description"] = s["description"].clone();
+            }
+            json!({ "@type": "ListItem", "position": i + 1, "item": item })
+        })
+        .collect();
+    // section(), plus the list as JSON-LD.
+    let (path, title, description) = (
+        "/network",
+        "Network",
+        "Every site I run, in one place: this portfolio and each project that lives on its own subdomain, with what it is for and a direct link.",
+    );
+    let social = pages::social_meta(&state.db).await;
+    let shell = pages::shell_data(&state, &site.config).await;
+    let mut head = section_head(&site, &social, path, &format!("Network: Sites and Subdomains | {}", site.base_name), description, path);
+    head.json_ld.push(breadcrumb(&site, &shell, path, title, &[]));
+    head.json_ld.push(json!({
+        "@context": "https://schema.org", "@type": "ItemList", "name": title, "numberOfItems": items.len(), "itemListElement": items,
+    }));
+    let fallback = format!("<main><h1>{title}</h1><p>{}</p><ul>{}</ul></main>", escape(description), site_links(&site.config, false));
+    let page = json!({ "config": site.config });
+    render(&web, &state, req.uri.path(), &req.headers, &site, StatusCode::OK, head.render(), shell, page, fallback)
+}
+
 /// `/github`: port of src/app/(site)/github/page.js (the stats load in the browser).
 pub async fn github(State(state): State<AppState>, req: Request) -> Response {
     let web = web_or_next!(state, req);
@@ -850,6 +899,7 @@ pub async fn home(State(state): State<AppState>, req: Request) -> Response {
     for b in &blogs {
         fallback.push_str(&format!(r#"<li><a href="/blogs/{}">{}</a></li>"#, escape(&s(b, "slug")), escape(&s(b, "title"))));
     }
+    fallback.push_str(&site_links(&site.config, true));
     fallback.push_str("</ul></main>");
     let page = json!({ "home": home, "about": about, "projects": projects, "blogs": blogs, "config": site.config });
     render(&web, &state, req.uri.path(), &req.headers, &site, StatusCode::OK, head.render(), shell, page, fallback)

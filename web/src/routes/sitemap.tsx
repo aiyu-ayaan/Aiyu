@@ -3,7 +3,8 @@
 import type { ComponentType } from 'react';
 import SitemapV2Js from '@/app/components/shared/v2/SitemapV2';
 import { GAMES } from '@/app/components/games/registry';
-import { usePageData } from '../pageData';
+import { allSites } from '@/lib/sites';
+import { getShell, usePageData } from '../pageData';
 import { NotFound } from '../NotFound';
 import { Pending } from './site';
 
@@ -34,6 +35,13 @@ export default function Page() {
     },
     { label: '// writing', accent: 'var(--accent-orange)', items: page.blogs.map((slug) => ({ name: slug.replace(/-/g, ' '), href: `/blogs/${slug}` })) },
   ];
+  // Admin → Network: the /network page and each site, when there are any.
+  const shell = getShell() as { config?: unknown } | null;
+  const sites = allSites(shell?.config) as { name: string; url: string }[];
+  if (sites.length) {
+    columns[0].items.push({ name: 'Network', href: '/network' });
+    columns.push({ label: '// network', accent: 'var(--accent-orange)', items: sites.map((s) => ({ name: s.name, href: s.url })) });
+  }
   const totalEntries = columns.reduce((sum, c) => sum + c.items.length, 0);
   return <SitemapV2 columns={columns} totalEntries={totalEntries} />;
 }

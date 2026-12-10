@@ -257,7 +257,12 @@ pub async fn sitemap(State(state): State<AppState>) -> Response {
     let Some(web) = state.web.clone() else { return (StatusCode::SERVICE_UNAVAILABLE, "web build missing").into_response() };
     let base = site_url();
     let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let ai = ai_routes(&state, &base, &now).await;
+    let mut ai = ai_routes(&state, &base, &now).await;
+    // /network answers 404 until Admin → Network lists a visible site.
+    let config = pages::public_config(&state.db, &base).await;
+    if config["sites"].as_array().is_some_and(|s| !s.is_empty()) {
+        ai.push(entry(format!("{base}/network"), &now, "monthly", 0.6));
+    }
     let games: Vec<Entry> = web.discovery["games"]
         .as_array()
         .into_iter()

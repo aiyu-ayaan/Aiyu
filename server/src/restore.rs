@@ -543,8 +543,10 @@ mod tests {
 
     #[test]
     fn documents_move_secrets_and_dates_to_columns() {
-        let mut config = row(collection("config"), json!({ "_id": "c", "logoText": "x", "encryptedGithubWebhookSecret": "w" })).unwrap();
-        assert_eq!((config["data"].clone(), config["encryptedGithubWebhookSecret"].clone()), (json!({ "logoText": "x" }), json!("w")));
+        // Admin → Network's `sites` list lives in the config document and comes back with it.
+        let sites = json!([{ "name": "Learn", "url": "https://learn.example.org", "description": "", "isHidden": true }]);
+        let mut config = row(collection("config"), json!({ "_id": "c", "logoText": "x", "sites": sites, "encryptedGithubWebhookSecret": "w" })).unwrap();
+        assert_eq!((config["data"].clone(), config["encryptedGithubWebhookSecret"].clone()), (json!({ "logoText": "x", "sites": sites }), json!("w")));
         let kept = vec![("old".to_string(), Map::from_iter([("encryptedGithubToken".to_string(), json!("t")), ("encryptedGithubWebhookSecret".to_string(), json!("older"))]))];
         carry_over(collection("config"), std::slice::from_mut(&mut config), &kept);
         // The token the backup never held survives; the secret it does hold wins.

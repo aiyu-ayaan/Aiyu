@@ -129,7 +129,7 @@ const CONFIG_PUBLIC_KEYS: &[&str] = &[
     "footerVersion", "footerVersionLink", "terminal", "blogsTitle", "blogsSubtitle", "isBlogAutomated",
     "blogAutomationMessage", "showBlogViewCount", "projectsTitle", "projectsSubtitle", "galleryTitle", "gallerySubtitle",
     "desktopWallpaper", "desktopDeviceName", "desktopOsVersion", "activeTheme", "activeThemeVariant",
-    "allowThemeSwitching", "perPageThemes", "adminSectionStages",
+    "allowThemeSwitching", "perPageThemes", "adminSectionStages", "sites",
 ];
 
 /// `GET /api/config`: the whole document for the admin, the public subset for everyone else.
@@ -167,6 +167,9 @@ pub async fn config(State(state): State<AppState>, req: axum::extract::Request) 
         if let Some(v) = full.get(*k) {
             out.insert((*k).into(), v.clone());
         }
+    }
+    if let Some(sites) = out.get_mut("sites") {
+        *sites = pages::public_sites(sites, &crate::web::site_url());
     }
     let fav = full.get("favicon");
     if let Some(Value::Object(f)) = fav {

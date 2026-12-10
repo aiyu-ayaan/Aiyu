@@ -4,7 +4,7 @@ import {
     FaDatabase, FaTerminal, FaRobot, FaServer, FaHardDrive, FaCode,
     FaGoogle, FaClock, FaBell, FaChartLine, FaMagnifyingGlass,
     FaShieldHalved, FaGauge, FaWandMagicSparkles,
-    FaGear, FaPlug, FaKey, FaFileLines, FaShareFromSquare, FaDesktop, FaScaleBalanced,
+    FaGear, FaPlug, FaKey, FaFileLines, FaShareFromSquare, FaDesktop, FaScaleBalanced, FaGlobe,
 } from "react-icons/fa6";
 
 /**
@@ -45,6 +45,7 @@ export const NAV_GROUPS = [
         items: [
             { label: "Header", description: "Nav & logo", icon: FaHeading, path: "/admin/header", accent: "orange" },
             { label: "Footer", description: "Links & profiles", icon: FaShareNodes, path: "/admin/footer", accent: "pink" },
+            { label: "Network", description: "Your other sites", icon: FaGlobe, path: "/admin/network", accent: "orange" },
             { label: "Contact", description: "Messages & info", icon: FaEnvelope, path: "/admin/contact", accent: "red" },
         ],
     },

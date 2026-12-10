@@ -266,6 +266,7 @@ pub(crate) fn inner_router(state: AppState) -> Router {
         .route("/projects/{id}", get(web::project_detail))
         .route("/gallery", get(web::gallery))
         .route("/github", get(web::github))
+        .route("/network", get(web::network))
         .route("/contact-us", get(web::contact))
         .route("/ai", get(web::ai_hub))
         .route("/ai/{section}", get(web::ai_section))
