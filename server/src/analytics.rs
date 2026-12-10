@@ -90,6 +90,12 @@ fn clean(value: &Value, max: usize) -> String {
     String::from_utf16_lossy(&js_string(value).encode_utf16().take(max).collect::<Vec<_>>())
 }
 
+/// One key per page: no query or fragment, no trailing slash (`/blogs/` and `/blogs?x` count as `/blogs`).
+fn normalize_path(path: &str) -> String {
+    let path = path.split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+    if path.starts_with('/') { path.to_string() } else { format!("/{path}") }
+}
+
 fn visitor_hash(salt: &str, ip: &str, ua: &str, day: &str) -> String {
     hex::encode(&Sha256::digest(format!("{salt}|{ip}|{ua}|{day}").as_bytes())[..16])
 }
@@ -160,11 +166,12 @@ async fn country_of(client: &reqwest::Client, ip: &str) -> String {
 async fn record(state: &AppState, parts: &Parts, client: &str, payload: &Value) -> anyhow::Result<()> {
     let ua = header_str(&parts.headers, "user-agent");
     let pick = |v: &Value, allowed: &[&'static str]| v.as_str().and_then(|s| allowed.iter().find(|a| **a == s).copied());
-    let kind = pick(&payload["type"], &EVENT_TYPES).unwrap_or("pageview");
+    // Every beacon names its type; anything else is noise, not a home page view.
+    let Some(kind) = pick(&payload["type"], &EVENT_TYPES) else { return Ok(()) };
     let entity_type = pick(&payload["entityType"], &ENTITY_TYPES);
     let entity = |key: &str, max| entity_type.map(|_| clean(&payload[key], max)).filter(|s| !s.is_empty());
     let (entity_id, entity_slug) = (entity("entityId", 128), entity("entitySlug", 256));
-    let path = if truthy(&payload["path"]) { clean(&payload["path"], 1024) } else { "/".into() };
+    let path = if truthy(&payload["path"]) { normalize_path(&clean(&payload["path"], 1024)) } else { "/".into() };
     let referrer = referrer_host(&payload["referrer"]);
     let meta = &payload["meta"];
     let meta = if meta.is_object() || meta.is_array() { meta.clone() } else { json!({}) };
@@ -258,9 +265,9 @@ pub async fn track(State(state): State<AppState>, parts: Parts, body: Bytes) -> 
         return StatusCode::from_u16(reservation.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE).into_response();
     }
 
-    // Unreadable JSON counts as an empty event; other JSON values than objects and arrays record nothing.
-    let payload = serde_json::from_slice::<Value>(&body).unwrap_or_else(|_| json!({}));
-    if (payload.is_object() || payload.is_array())
+    // Only a JSON object with a known `type` is an event; anything else records nothing.
+    let payload = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+    if payload.is_object()
         && let Err(err) = record(&state, &parts, &client, &payload).await
     {
         tracing::error!(error = %err, "analytics event not recorded");
@@ -304,6 +311,9 @@ mod tests {
         assert_eq!(clean(&json!("a😀b"), 2), "a\u{fffd}");
         assert_eq!(clean(&Value::Null, 8), "");
         assert_eq!(clean(&json!(12), 8), "12");
+        for (raw, want) in [("/", "/"), ("/blogs/", "/blogs"), ("/blogs?ref=x#top", "/blogs"), ("blogs", "/blogs"), ("//", "/")] {
+            assert_eq!(normalize_path(raw), want, "{raw}");
+        }
     }
 
     #[test]
