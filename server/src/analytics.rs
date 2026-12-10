@@ -91,7 +91,7 @@ fn clean(value: &Value, max: usize) -> String {
 }
 
 /// One key per page: no query or fragment, no trailing slash (`/blogs/` and `/blogs?x` count as `/blogs`).
-fn normalize_path(path: &str) -> String {
+pub(crate) fn normalize_path(path: &str) -> String {
     let path = path.split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
     if path.starts_with('/') { path.to_string() } else { format!("/{path}") }
 }
