@@ -14,7 +14,25 @@ const PUBLIC_CONFIG_KEYS: &[&str] = &[
     "contactLocation", "contactEmail", "contactStatus", "footerText", "footerText2", "showWorkStatus", "workStatus",
     "footerVersion", "footerVersionLink", "terminal", "blogsTitle", "blogsSubtitle", "isBlogAutomated",
     "blogAutomationMessage", "showBlogViewCount", "projectsTitle", "projectsSubtitle", "galleryTitle", "gallerySubtitle",
+    "sites",
 ];
+
+/// The owner's other sites (Admin → Network) as visitors get them: visible entries whose URL is http(s), each with
+/// its host, and `current` set on the one that is this site (its host is `base_url`'s, `www.` ignored).
+pub fn public_sites(sites: &Value, base_url: &str) -> Value {
+    let bare = |h: &str| h.trim_start_matches("www.").to_ascii_lowercase();
+    let own = reqwest::Url::parse(base_url).ok().and_then(|u| u.host_str().map(bare));
+    let text = |v: &Value, k: &str| v[k].as_str().map(str::trim).unwrap_or_default().to_string();
+    let list = sites.as_array().map(Vec::as_slice).unwrap_or_default();
+    let visible = list.iter().filter(|s| s["isHidden"] != Value::Bool(true)).filter_map(|s| {
+        let url = reqwest::Url::parse(&text(s, "url")).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
+        let host = bare(url.host_str()?);
+        let name = Some(text(s, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| host.clone());
+        let current = own.as_deref() == Some(host.as_str());
+        Some(json!({ "name": name, "url": url.as_str(), "host": host, "description": text(s, "description"), "current": current }))
+    });
+    Value::Array(visible.collect())
+}
 
 /// `sanitizeConfigForPublic`, minus the resume file body: the uploaded PDF (base64, ~335 KB) is served by
 /// /api/resume and never needs to reach the browser.
@@ -28,6 +46,9 @@ pub async fn public_config(db: &Db, base_url: &str) -> Value {
     // No public key stored: the same defaults as no row.
     if c.is_empty() {
         return json!({ "siteTitle": "Portfolio", "logoText": "< aiyu />", "profession": "full stack", "hasCustomFavicon": false });
+    }
+    if let Some(sites) = c.get_mut("sites") {
+        *sites = public_sites(sites, base_url);
     }
     c.insert("favicon".into(), data.remove("favicon").unwrap_or(Value::Null));
     let fav = c.remove("favicon").unwrap_or(Value::Null);
@@ -530,6 +551,23 @@ pub fn absolute(base: &str, v: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_sites_keep_visible_web_links_and_mark_this_site() {
+        let raw = json!([
+            { "name": " Learn ", "url": "https://learn.aiyu.co.in", "description": " Courses " },
+            { "name": "Hidden", "url": "https://hidden.aiyu.co.in", "isHidden": true },
+            { "name": "Script", "url": "javascript:alert(1)" },
+            { "name": "Broken", "url": "not a url" },
+            { "name": "", "url": "https://www.ME.aiyu.co.in/path" },
+        ]);
+        let out = public_sites(&raw, "https://me.aiyu.co.in");
+        assert_eq!(out, json!([
+            { "name": "Learn", "url": "https://learn.aiyu.co.in/", "host": "learn.aiyu.co.in", "description": "Courses", "current": false },
+            { "name": "me.aiyu.co.in", "url": "https://www.me.aiyu.co.in/path", "host": "me.aiyu.co.in", "description": "", "current": true },
+        ]));
+        assert_eq!(public_sites(&Value::Null, ""), json!([]));
+    }
 
     #[test]
     fn renamed_slugs_match_only_when_unique() {

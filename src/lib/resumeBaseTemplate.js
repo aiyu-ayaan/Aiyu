@@ -83,7 +83,7 @@ export const AYAAN_BASE_TEMPLATE = String.raw`%-------------------------
 \begin{center}
     {\Huge \scshape Ayaan Ansari} \\ \vspace{1pt}
     Mobile Android Developer \\ \vspace{1pt}
-    Mumbai, Maharashtra \\ \vspace{1pt}
+    Pune, Maharashtra \\ \vspace{1pt}
     \small \faPhone\ 626-899-3859 ~
     \href{mailto:ayaan35200@gmail.com}{\faEnvelope\ ayaan35200@gmail.com} ~
     \href{https://www.linkedin.com/in/aiyu/}{\faLinkedin\ linkedin.com/in/aiyu} ~

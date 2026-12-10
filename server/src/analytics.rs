@@ -22,7 +22,7 @@ use std::{
 use crate::{AppState, api::truthy, db::new_id, limit, limit::header_str, session::session_cookie, site_api::js_string};
 
 const EVENT_TYPES: [&str; 4] = ["pageview", "entity_view", "contact_submit", "outbound_click"];
-const ENTITY_TYPES: [&str; 4] = ["blog", "project", "app", "gallery"];
+const ENTITY_TYPES: [&str; 5] = ["blog", "project", "app", "gallery", "ai-section"];
 /// What Next sees as its own host: `request.url` carries the server's address, not the public one.
 const SELF_HOST: &str = "localhost";
 
@@ -59,10 +59,23 @@ fn referrer_host(referrer: &Value) -> String {
     host.strip_prefix("www.").unwrap_or(&host).to_string()
 }
 
-fn referrer_type(host: &str) -> &'static str {
+/// The hosts that make a referrer `internal`: the canonical site host, the host this request came to, and
+/// `localhost`; lowercase, port and `www.` dropped.
+fn own_hosts(parts: &Parts) -> Vec<String> {
+    let bare = |h: &str| {
+        let h = h.trim().to_ascii_lowercase();
+        let h = h.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map_or(h.as_str(), |(h, _)| h).to_string();
+        h.strip_prefix("www.").map(str::to_string).unwrap_or(h)
+    };
+    let canonical = url::Url::parse(&crate::web::site_url()).ok().and_then(|u| u.host_str().map(bare));
+    let request = Some(bare(&header_str(&parts.headers, "host"))).filter(|h| !h.is_empty());
+    [canonical, request, Some(SELF_HOST.to_string())].into_iter().flatten().collect()
+}
+
+fn referrer_type(host: &str, own: &[String]) -> &'static str {
     match () {
         _ if host.is_empty() => "direct",
-        _ if host == SELF_HOST => "internal",
+        _ if own.iter().any(|h| h == host) => "internal",
         _ if SEARCH.is_match(host) => "search",
         _ if SOCIAL.is_match(host) => "social",
         _ => "external",
@@ -75,6 +88,12 @@ fn clean(value: &Value, max: usize) -> String {
         return String::new();
     }
     String::from_utf16_lossy(&js_string(value).encode_utf16().take(max).collect::<Vec<_>>())
+}
+
+/// One key per page: no query or fragment, no trailing slash (`/blogs/` and `/blogs?x` count as `/blogs`).
+pub(crate) fn normalize_path(path: &str) -> String {
+    let path = path.split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+    if path.starts_with('/') { path.to_string() } else { format!("/{path}") }
 }
 
 fn visitor_hash(salt: &str, ip: &str, ua: &str, day: &str) -> String {
@@ -147,17 +166,19 @@ async fn country_of(client: &reqwest::Client, ip: &str) -> String {
 async fn record(state: &AppState, parts: &Parts, client: &str, payload: &Value) -> anyhow::Result<()> {
     let ua = header_str(&parts.headers, "user-agent");
     let pick = |v: &Value, allowed: &[&'static str]| v.as_str().and_then(|s| allowed.iter().find(|a| **a == s).copied());
-    let kind = pick(&payload["type"], &EVENT_TYPES).unwrap_or("pageview");
+    // Every beacon names its type; anything else is noise, not a home page view.
+    let Some(kind) = pick(&payload["type"], &EVENT_TYPES) else { return Ok(()) };
     let entity_type = pick(&payload["entityType"], &ENTITY_TYPES);
     let entity = |key: &str, max| entity_type.map(|_| clean(&payload[key], max)).filter(|s| !s.is_empty());
     let (entity_id, entity_slug) = (entity("entityId", 128), entity("entitySlug", 256));
-    let path = if truthy(&payload["path"]) { clean(&payload["path"], 1024) } else { "/".into() };
+    let path = if truthy(&payload["path"]) { normalize_path(&clean(&payload["path"], 1024)) } else { "/".into() };
     let referrer = referrer_host(&payload["referrer"]);
     let meta = &payload["meta"];
     let meta = if meta.is_object() || meta.is_array() { meta.clone() } else { json!({}) };
     let now = Utc::now().naive_utc();
     let day = now.format("%Y-%m-%d").to_string();
     let hash = visitor_hash(&SALT, client, &ua, &day);
+    let is_bot = BOT.is_match(&ua);
 
     let edge = ["cf-ipcountry", "x-vercel-ip-country", "x-geo-country"].iter().map(|h| header_str(&parts.headers, h)).find(|v| !v.is_empty());
     let country = match edge {
@@ -185,16 +206,22 @@ async fn record(state: &AppState, parts: &Parts, client: &str, payload: &Value) 
     .bind(&entity_id)
     .bind(entity_slug)
     .bind(&referrer)
-    .bind(referrer_type(&referrer))
+    .bind(referrer_type(&referrer, &own_hosts(parts)))
     .bind(device(&ua))
     .bind(country)
     .bind(hash)
     .bind(clean(&payload["sessionId"], 64))
-    .bind(BOT.is_match(&ua))
+    .bind(is_bot)
     .bind(meta.to_string())
     .bind(Stamp(now))
     .execute(&state.db)
     .await?;
+
+    // Bots keep their raw event (the dashboard's "bot views") but stay out of the rollup that feeds the human
+    // totals, the daily chart and the blog view counts.
+    if is_bot {
+        return Ok(());
+    }
 
     // Daily rollup: the site-wide bucket of the type, plus the entity's own.
     let mut buckets = vec![("", "")];
@@ -238,9 +265,9 @@ pub async fn track(State(state): State<AppState>, parts: Parts, body: Bytes) -> 
         return StatusCode::from_u16(reservation.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE).into_response();
     }
 
-    // Unreadable JSON counts as an empty event; other JSON values than objects and arrays record nothing.
-    let payload = serde_json::from_slice::<Value>(&body).unwrap_or_else(|_| json!({}));
-    if (payload.is_object() || payload.is_array())
+    // Only a JSON object with a known `type` is an event; anything else records nothing.
+    let payload = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+    if payload.is_object()
         && let Err(err) = record(&state, &parts, &client, &payload).await
     {
         tracing::error!(error = %err, "analytics event not recorded");
@@ -267,11 +294,14 @@ mod tests {
         let host = |s: &str| referrer_host(&Value::String(s.into()));
         assert_eq!(host("https://WWW.Google.com/search?q=secret"), "google.com");
         assert_eq!(host("not a url"), "");
-        assert_eq!(referrer_type(""), "direct");
-        assert_eq!(referrer_type("localhost"), "internal");
-        assert_eq!(referrer_type("google.co.in"), "search");
-        assert_eq!(referrer_type("t.co"), "social");
-        assert_eq!(referrer_type("example.com"), "external");
+        let own = ["me.aiyu.co.in".to_string(), "localhost".to_string()];
+        assert_eq!(referrer_type("", &own), "direct");
+        assert_eq!(referrer_type("localhost", &own), "internal");
+        assert_eq!(referrer_type("me.aiyu.co.in", &own), "internal");
+        assert_eq!(referrer_type("learn.aiyu.co.in", &own), "external");
+        assert_eq!(referrer_type("google.co.in", &own), "search");
+        assert_eq!(referrer_type("t.co", &own), "social");
+        assert_eq!(referrer_type("example.com", &own), "external");
     }
 
     #[test]
@@ -281,6 +311,9 @@ mod tests {
         assert_eq!(clean(&json!("a😀b"), 2), "a\u{fffd}");
         assert_eq!(clean(&Value::Null, 8), "");
         assert_eq!(clean(&json!(12), 8), "12");
+        for (raw, want) in [("/", "/"), ("/blogs/", "/blogs"), ("/blogs?ref=x#top", "/blogs"), ("blogs", "/blogs"), ("//", "/")] {
+            assert_eq!(normalize_path(raw), want, "{raw}");
+        }
     }
 
     #[test]

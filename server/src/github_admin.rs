@@ -306,6 +306,22 @@ pub async fn preview(State(state): State<AppState>, RawQuery(q): RawQuery, heade
     ok(json!({ "success": true, "data": results }))
 }
 
+/// `GET /api/github/releases?repo=owner/name`: the platforms the latest release ships binaries for, and the page
+/// that always shows it, so the app form can fill in its download links.
+pub async fn releases(State(state): State<AppState>, RawQuery(q): RawQuery, headers: HeaderMap) -> Response {
+    if !signed_in(&state, &headers).await {
+        return refused();
+    }
+    let repo = url::form_urlencoded::parse(q.unwrap_or_default().as_bytes()).find(|(k, _)| k == "repo").map(|(_, v)| v.trim().to_string()).unwrap_or_default();
+    let token = github_sync::token(&state).await.ok().flatten();
+    let Some(assets) = github_sync::latest_release_assets(&state, &repo, token.as_deref()).await else {
+        return ok(json!({ "success": true, "data": { "kinds": [], "releasesUrl": Value::Null } }));
+    };
+    let names: Vec<&str> = assets.iter().map(String::as_str).collect();
+    let kinds = github_sync::release_kinds(&names);
+    ok(json!({ "success": true, "data": { "kinds": kinds, "releasesUrl": format!("https://github.com/{repo}/releases/latest") } }))
+}
+
 /// `POST /api/github/sync` with `{ repos: [...] }` or `{ repo }`.
 pub async fn run_sync(State(state): State<AppState>, req: Request) -> Response {
     let (parts, body) = req.into_parts();

@@ -8,11 +8,13 @@ import { useEffect, useRef } from 'react';
 import { trackEntityView } from '@/lib/track';
 
 export default function TrackView({ entityType, entityId, entitySlug }) {
-    const fired = useRef(false);
+    // The last entity recorded: client-side navigation between two items of one kind keeps this component mounted.
+    const fired = useRef(null);
 
     useEffect(() => {
-        if (fired.current || !entityType || !entityId) return;
-        fired.current = true;
+        const key = `${entityType}:${entityId}`;
+        if (fired.current === key || !entityType || !entityId) return;
+        fired.current = key;
         trackEntityView({ entityType, entityId, entitySlug });
     }, [entityType, entityId, entitySlug]);
 

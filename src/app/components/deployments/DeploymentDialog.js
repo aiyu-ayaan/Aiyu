@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { FaArrowUpRightFromSquare, FaGlobe, FaShieldHalved, FaScrewdriverWrench, FaXmark } from 'react-icons/fa6';
 import { getPlaceholderGradient, getProjectInitials } from '../projects/projectPlaceholder';
 import { trackEntityView } from '@/lib/track';
+import { isHttpUrl, platformsOf } from '@/lib/appKinds';
 import RelatedLinks from '../shared/RelatedLinks';
 
 const normalizeStatus = (status) => {
@@ -90,6 +91,10 @@ export default function DeploymentDialog({ deployment, onClose, isV2: propIsV2 }
     const normalizedStatus = normalizeStatus(deployment?.status);
     const statusColor = getStatusColor(deployment?.status);
     const techStack = Array.isArray(deployment?.techStack) ? deployment.techStack : [];
+    const platforms = platformsOf(deployment);
+    const kind = platforms[0].kind;
+    const kindLabel = platforms.map((platform) => platform.label).join(' · ');
+    const releaseOf = (platform) => [platform.channel, platform.provider].filter(Boolean).join(' on ') || 'Not set';
 
     return createPortal(
         <AnimatePresence>
@@ -209,14 +214,14 @@ export default function DeploymentDialog({ deployment, onClose, isV2: propIsV2 }
                                             env: <span style={{ color: 'var(--accent-purple)' }}>[{deployment?.environment || 'Production'}]</span>
                                         </span>
                                         <span style={{ color: 'var(--text-muted)' }}>
-                                            host: <span style={{ color: 'var(--accent-orange)' }}>[{deployment?.hostingProvider || 'Unknown'}]</span>
+                                            {kind.provider.label.toLowerCase()}: <span style={{ color: 'var(--accent-orange)' }}>[{deployment?.hostingProvider || 'Unknown'}]</span>
                                         </span>
                                     </div>
 
                                     <div>
                                         <h2 className="text-3xl font-bold tracking-tight" style={{ color: 'var(--text-bright)' }}>{deployment?.name}</h2>
                                         <p className="mt-1 font-mono text-xs uppercase tracking-[0.22em]" style={{ color: 'var(--text-tertiary)' }}>
-                                            {deployment?.appType || 'Application'}
+                                            {kindLabel}
                                         </p>
                                     </div>
 
@@ -230,27 +235,27 @@ export default function DeploymentDialog({ deployment, onClose, isV2: propIsV2 }
                                     </div>
 
                                     <div className="py-4 space-y-3 font-mono text-xs border-b" style={{ borderColor: 'var(--hairline)' }}>
-                                        <div className="flex flex-col sm:flex-row sm:justify-between gap-1">
-                                            <span style={{ color: 'var(--text-muted)' }}>LIVE URL:</span>
-                                            {deployment?.hostedUrl ? (
-                                                <Link
-                                                    href={deployment.hostedUrl}
-                                                    target="_blank"
-                                                    className="inline-flex items-center gap-1 hover:underline"
-                                                    style={{ color: 'var(--accent-cyan)' }}
-                                                >
-                                                    [{deployment.hostedUrl}] <FaArrowUpRightFromSquare size={10} />
-                                                </Link>
-                                            ) : (
-                                                <span style={{ color: 'var(--text-muted)' }}>[private/internal]</span>
-                                            )}
-                                        </div>
-                                        <div className="flex justify-between">
-                                            <span style={{ color: 'var(--text-muted)' }}>RUNTIME:</span>
-                                            <span style={{ color: 'var(--text-primary)' }}>
-                                                {deployment?.environment || 'Production'} on {deployment?.hostingProvider || 'Unknown Host'}
-                                            </span>
-                                        </div>
+                                        {platforms.map((platform) => (
+                                            <div key={platform.kind.value} className="flex flex-col sm:flex-row sm:justify-between gap-1">
+                                                <span style={{ color: 'var(--text-muted)' }}>{platform.label.toUpperCase()}:</span>
+                                                <span className="flex flex-col gap-1 sm:items-end">
+                                                    {isHttpUrl(platform.url) ? (
+                                                        <Link
+                                                            href={platform.url}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-1 break-all hover:underline"
+                                                            style={{ color: 'var(--accent-cyan)' }}
+                                                        >
+                                                            [{platform.url}] <FaArrowUpRightFromSquare size={10} />
+                                                        </Link>
+                                                    ) : (
+                                                        <span style={{ color: 'var(--text-muted)' }}>[not published]</span>
+                                                    )}
+                                                    <span style={{ color: 'var(--text-primary)' }}>{releaseOf(platform)}</span>
+                                                </span>
+                                            </div>
+                                        ))}
                                         {deployment?.blogLink && (
                                             <div className="flex justify-between">
                                                 <span style={{ color: 'var(--text-muted)' }}>RELATED POST:</span>
@@ -381,14 +386,14 @@ export default function DeploymentDialog({ deployment, onClose, isV2: propIsV2 }
                                                 backgroundColor: 'color-mix(in srgb, var(--accent-orange) 10%, transparent)',
                                             }}
                                         >
-                                            {deployment?.hostingProvider || 'Hosting Provider'}
+                                            {deployment?.hostingProvider || kind.provider.label}
                                         </span>
                                     </div>
 
                                     <div>
                                         <h2 className="text-3xl font-bold">{deployment?.name}</h2>
                                         <p className="mt-1 text-sm uppercase tracking-[0.22em]" style={{ color: 'var(--text-tertiary)' }}>
-                                            {deployment?.appType || 'Application'}
+                                            {kindLabel}
                                         </p>
                                     </div>
 
@@ -417,23 +422,31 @@ export default function DeploymentDialog({ deployment, onClose, isV2: propIsV2 }
                                         >
                                             <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-[0.18em]" style={{ color: 'var(--text-tertiary)' }}>
                                                 <FaGlobe />
-                                                Live URL
+                                                {platforms.length > 1 ? 'Links' : kind.url.label}
                                             </div>
-                                            {deployment?.hostedUrl ? (
-                                                <Link
-                                                    href={deployment.hostedUrl}
-                                                    target="_blank"
-                                                    className="inline-flex items-center gap-2 break-all text-sm font-medium"
-                                                    style={{ color: 'var(--accent-cyan)' }}
-                                                >
-                                                    <span>{deployment.hostedUrl}</span>
-                                                    <FaArrowUpRightFromSquare className="shrink-0" />
-                                                </Link>
-                                            ) : (
-                                                <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                                                    Private or internal endpoint
-                                                </span>
-                                            )}
+                                            <ul className="space-y-2">
+                                                {platforms.map((platform) => (
+                                                    <li key={platform.kind.value} className="text-sm">
+                                                        {platforms.length > 1 && (
+                                                            <span className="block text-xs" style={{ color: 'var(--text-tertiary)' }}>{platform.label}</span>
+                                                        )}
+                                                        {isHttpUrl(platform.url) ? (
+                                                            <Link
+                                                                href={platform.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="inline-flex items-center gap-2 break-all font-medium"
+                                                                style={{ color: 'var(--accent-cyan)' }}
+                                                            >
+                                                                <span>{platform.url}</span>
+                                                                <FaArrowUpRightFromSquare className="shrink-0" />
+                                                            </Link>
+                                                        ) : (
+                                                            <span style={{ color: 'var(--text-secondary)' }}>Not published yet</span>
+                                                        )}
+                                                    </li>
+                                                ))}
+                                            </ul>
                                             {deployment?.blogLink && (
                                                 <div className="mt-3 pt-3 border-t" style={{ borderColor: 'color-mix(in srgb, var(--border-secondary) 50%, transparent)' }}>
                                                     <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-[0.18em]" style={{ color: 'var(--text-tertiary)' }}>
@@ -462,11 +475,16 @@ export default function DeploymentDialog({ deployment, onClose, isV2: propIsV2 }
                                         >
                                             <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-[0.18em]" style={{ color: 'var(--text-tertiary)' }}>
                                                 <FaShieldHalved />
-                                                Runtime
+                                                {platforms.length > 1 ? 'Releases' : kind.channel.label}
                                             </div>
-                                            <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                                                {deployment?.environment || 'Production'} on {deployment?.hostingProvider || 'Unknown Host'}
-                                            </span>
+                                            <ul className="space-y-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                                {platforms.map((platform) => (
+                                                    <li key={platform.kind.value}>
+                                                        {platforms.length > 1 && `${platform.label}: `}
+                                                        {releaseOf(platform)}
+                                                    </li>
+                                                ))}
+                                            </ul>
                                         </div>
                                     </div>
 

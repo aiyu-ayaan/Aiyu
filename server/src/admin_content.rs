@@ -48,7 +48,7 @@ pub(crate) const DEPLOYMENT: Table = Table {
     columns: &[
         ("name", Text), ("slug", Text), ("techStack", List), ("status", Text), ("appType", Text), ("environment", Text),
         ("hostingProvider", Text), ("description", Text), ("hostedUrl", OptText), ("blogLink", OptText), ("image", OptText),
-        ("displayOrder", Int), ("projectId", OptText), ("createdAt", Date), ("updatedAt", Date),
+        ("displayOrder", Int), ("projectId", OptText), ("platforms", OptJson), ("createdAt", Date), ("updatedAt", Date),
     ],
     created_at: true,
     updated_at: true,

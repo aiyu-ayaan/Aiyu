@@ -183,7 +183,7 @@ const CONFIG_WRITE_FIELDS: &[&str] = &[
     "blogAutomationMessage", "showBlogViewCount", "enableBlogReviewEngine", "customTestKeywords",
     "projectsTitle", "projectsSubtitle", "galleryTitle", "gallerySubtitle", "desktopWallpaper",
     "desktopDeviceName", "desktopOsVersion", "activeTheme", "activeThemeVariant",
-    "allowThemeSwitching", "perPageThemes", "adminSectionStages",
+    "allowThemeSwitching", "perPageThemes", "adminSectionStages", "sites",
 ];
 
 const PROJECT_CREATE_FIELDS: &[&str] = &[
@@ -196,7 +196,7 @@ const PROJECT_UPDATE_FIELDS: &[&str] = &[
 ];
 const DEPLOYMENT_FIELDS: &[&str] = &[
     "name", "slug", "techStack", "status", "appType", "environment", "hostingProvider",
-    "description", "hostedUrl", "blogLink", "image", "displayOrder", "projectId",
+    "description", "hostedUrl", "blogLink", "image", "displayOrder", "projectId", "platforms",
 ];
 const LEGAL_APP_FIELDS: &[&str] = &[
     "name", "slug", "packageName", "description", "contactEmail", "deploymentId",
@@ -659,7 +659,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         claim: "config.read",
         scope: Scope::Read,
         section: "Config",
-        admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings"],
+        admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings", "/admin/network"],
         summary: "Get site configuration (Desktop, Terminal, Settings, Config; secrets redacted)",
         params: &[],
         allowed_body_fields: &[],
@@ -1673,7 +1673,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         claim: "config.update",
         scope: Scope::Write,
         section: "Config",
-        admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings"],
+        admin_paths: &["/admin/config", "/admin/desktop", "/admin/terminal", "/admin/settings", "/admin/network"],
         summary: "Update allow-listed site configuration fields (no secrets or webhooks)",
         params: &[],
         allowed_body_fields: CONFIG_WRITE_FIELDS,
@@ -2042,6 +2042,7 @@ pub const OTHER_ROUTES: &[(&str, &str, &str, &str, &str)] = &[
     ("GET", "/api/auth/github", "Sign-in", "public", "Start sign-in with GitHub"),
     ("GET", "/api/auth/github/callback", "Sign-in", "public", "Finish sign-in with GitHub"),
     ("GET", "/api/admin/api-reference", "API Reference", "session", "This list of every API route"),
+    ("GET", "/api/github/releases", "GitHub", "session", "Platforms the latest release of a repository ships binaries for"),
     ("GET", "/api/admin/blogs/token", "API Reference", "session", "Legacy blog token status"),
     ("DELETE", "/api/admin/blogs/token", "API Reference", "session", "Revoke the legacy blog token"),
     ("ANY", "/api/mcp", "Access tokens", "access token", "Model Context Protocol server with the search and execute tools"),

@@ -239,7 +239,31 @@ async fn section(web: &WebApp, state: &AppState, req: &Parts, site: Site, sec: &
     let shell = pages::shell_data(state, &site.config).await;
     let mut head = section_head(&site, &social, sec.path, &format!("{} | {}", sec.title, site.base_name), sec.description, sec.path);
     head.json_ld.push(breadcrumb(&site, &shell, sec.path, sec.crumb, &[]));
+    let location = based_in(&site.config);
+    if location.is_some() && matches!(sec.path, "/about-me" | "/contact-us") {
+        let name = site.config["authorName"].as_str().filter(|v| !v.is_empty()).or(shell["aboutName"].as_str()).unwrap_or(&site.base_name);
+        head.json_ld.push(with_location(json!({ "@context": "https://schema.org", "@type": "Person", "name": name, "url": site.base_url }), location));
+    }
     render(web, state, req.uri.path(), &req.headers, &site, StatusCode::OK, head.render(), shell, page, fallback)
+}
+
+/// The location set in Admin → Contact; None when blank, so crawlers never get a placeholder.
+fn based_in(config: &Value) -> Option<&str> {
+    config["contactLocation"].as_str().map(str::trim).filter(|v| !v.is_empty())
+}
+
+/// Adds the location to a schema.org Person.
+fn with_location(mut person: Value, location: Option<&str>) -> Value {
+    if let Some(l) = location {
+        person["address"] = l.into();
+        person["homeLocation"] = json!({ "@type": "Place", "name": l });
+    }
+    person
+}
+
+/// The same fact as visible text in the crawler HTML, for agents that read no JSON-LD.
+fn location_line(config: &Value) -> String {
+    based_in(config).map(|l| format!("<p>Based in {}</p>", escape(l))).unwrap_or_default()
 }
 
 /// A page's `generateMetadata` after `applySocialOverrides(base, social, key, { baseUrl, fallbackImage: config.ogImage })`:
@@ -280,9 +304,10 @@ pub async fn about_me(State(state): State<AppState>, req: Request) -> Response {
     let req = req.into_parts().0;
     let about = pages::singleton(&state.db, "About", false).await;
     let s = |k: &str| about.get(k).and_then(Value::as_str).unwrap_or_default();
-    let fallback = format!("<main><h1>{}</h1><p>{}</p></main>", escape(s("name")), escape(s("professionalSummary")));
+    let site = Site::load(&state).await;
+    let fallback = format!("<main><h1>{}</h1><p>{}</p>{}</main>", escape(s("name")), escape(s("professionalSummary")), location_line(&site.config));
     let sec = Section { path: "/about-me", crumb: "About Me", title: "About Me", description: "Learn more about my background, skills, and experience." };
-    section(&web, &state, &req, Site::load(&state).await, &sec, json!({ "about": about }), fallback).await
+    section(&web, &state, &req, site, &sec, json!({ "about": about }), fallback).await
 }
 
 /// Crawler HTML for a list page: heading plus one link per item.
@@ -349,6 +374,55 @@ pub async fn gallery(State(state): State<AppState>, req: Request) -> Response {
     section(&web, &state, &req, site, &sec, page, fallback).await
 }
 
+/// The visible sites of Admin → Network (`pages::public_sites`), as crawler HTML: one followed link per site.
+fn site_links(config: &Value, skip_current: bool) -> String {
+    let sites = config["sites"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let s = |v: &Value, k: &str| escape(v[k].as_str().unwrap_or_default());
+    sites
+        .iter()
+        .filter(|site| !(skip_current && site["current"] == Value::Bool(true)))
+        .map(|site| format!(r#"<li><a href="{}" rel="noopener">{}</a> ({}) {}</li>"#, s(site, "url"), s(site, "name"), s(site, "host"), s(site, "description")))
+        .collect()
+}
+
+/// `/network`: every site the owner runs. No sites, no page, so search engines never index an empty list.
+pub async fn network(State(state): State<AppState>, req: Request) -> Response {
+    let web = web_or_next!(state, req);
+    let req = req.into_parts().0;
+    let site = Site::load(&state).await;
+    let sites = site.config["sites"].as_array().cloned().unwrap_or_default();
+    if sites.is_empty() {
+        return not_found_page(&web, &state, &req).await;
+    }
+    let items: Vec<Value> = sites
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let mut item = json!({ "@type": "WebSite", "name": s["name"], "url": s["url"] });
+            if s["description"].as_str().is_some_and(|d| !d.is_empty()) {
+                item["description"] = s["description"].clone();
+            }
+            json!({ "@type": "ListItem", "position": i + 1, "item": item })
+        })
+        .collect();
+    // section(), plus the list as JSON-LD.
+    let (path, title, description) = (
+        "/network",
+        "Network",
+        "Every site I run, in one place: this portfolio and each project that lives on its own subdomain, with what it is for and a direct link.",
+    );
+    let social = pages::social_meta(&state.db).await;
+    let shell = pages::shell_data(&state, &site.config).await;
+    let mut head = section_head(&site, &social, path, &format!("Network: Sites and Subdomains | {}", site.base_name), description, path);
+    head.json_ld.push(breadcrumb(&site, &shell, path, title, &[]));
+    head.json_ld.push(json!({
+        "@context": "https://schema.org", "@type": "ItemList", "name": title, "numberOfItems": items.len(), "itemListElement": items,
+    }));
+    let fallback = format!("<main><h1>{title}</h1><p>{}</p><ul>{}</ul></main>", escape(description), site_links(&site.config, false));
+    let page = json!({ "config": site.config });
+    render(&web, &state, req.uri.path(), &req.headers, &site, StatusCode::OK, head.render(), shell, page, fallback)
+}
+
 /// `/github`: port of src/app/(site)/github/page.js (the stats load in the browser).
 pub async fn github(State(state): State<AppState>, req: Request) -> Response {
     let web = web_or_next!(state, req);
@@ -373,7 +447,7 @@ pub async fn contact(State(state): State<AppState>, req: Request) -> Response {
         "hasResume": resume.is_some(),
         "resumeHref": resume.unwrap_or("#"),
     });
-    let fallback = format!("<main><h1>Contact</h1><p>{}</p></main>", escape(page["status"].as_str().unwrap_or_default()));
+    let fallback = format!("<main><h1>Contact</h1><p>{}</p>{}</main>", escape(page["status"].as_str().unwrap_or_default()), location_line(c));
     let sec = Section { path: "/contact-us", crumb: "Contact", title: "Contact", description: "Let's collaborate on something amazing." };
     section(&web, &state, &req, site, &sec, page, fallback).await
 }
@@ -398,6 +472,48 @@ fn detail_head(site: &Site, row: &Value, canonical: &str, og_type: &str, kind: &
     ];
     head.twitter = Some((name, description, image));
     head
+}
+
+/// (schema.org applicationCategory, operatingSystem, served over HTTP) for one kind of app.
+pub type AppKind = (&'static str, Option<&'static str>, bool);
+
+/// What an /apps entry is, from its appType and then its tech stack; mirror of `appKind` in src/lib/appKinds.js.
+/// Gives (schema.org applicationCategory, operatingSystem, whether its link is a server worth an uptime ping).
+/// `None` when nothing matches (an "Other" app): callers keep its own type and treat it as hosted.
+pub fn app_kind(app_type: &str, stack: &[&str]) -> Option<AppKind> {
+    const KINDS: &[(&[&str], AppKind)] = &[
+        (&["web", "site", "website", "webapp", "pwa"], ("WebApplication", Some("Web"), true)),
+        (&["api", "service", "worker", "backend", "server", "bot"], ("DeveloperApplication", Some("Web"), true)),
+        (&["android", "apk"], ("MobileApplication", Some("Android"), false)),
+        (&["ios", "iphone", "ipad"], ("MobileApplication", Some("iOS"), false)),
+        (&["desktop", "windows", "linux", "macos", "electron", "tauri"], ("DesktopEnhancementApplication", None, false)),
+        (&["library", "lib", "sdk", "package", "crate", "framework", "plugin"], ("DeveloperApplication", None, false)),
+        (&["cli", "terminal", "tui"], ("DeveloperApplication", None, false)),
+    ];
+    let of = |text: &str| {
+        let text = text.to_lowercase();
+        let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        KINDS.iter().find(|(keys, _)| keys.iter().any(|k| words.contains(k))).map(|(_, kind)| *kind)
+    };
+    of(app_type).or_else(|| stack.iter().find_map(|t| of(t)))
+}
+
+/// Where an app ships, primary first: (kind, url); mirror of `platformsOf` in src/lib/appKinds.js. Stored
+/// `platforms` win; older rows read as one platform from appType / techStack / hostedUrl. `None` is an "Other" kind.
+pub fn platforms_of(app: &Value) -> Vec<(Option<AppKind>, String)> {
+    const VALUES: &[&str] = &["web", "api", "android", "ios", "desktop", "library", "cli", "other"];
+    let url = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    let stored: Vec<_> = app["platforms"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["kind"].as_str().filter(|k| VALUES.contains(k)).map(|k| (app_kind(k, &[]), url(&p["url"]))))
+        .collect();
+    if !stored.is_empty() {
+        return stored;
+    }
+    let stack: Vec<&str> = app["techStack"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    vec![(app_kind(app["appType"].as_str().unwrap_or_default(), &stack), url(&app["hostedUrl"]))]
 }
 
 fn is_http_url(v: &Value) -> bool {
@@ -529,12 +645,26 @@ pub async fn app_detail(State(state): State<AppState>, Path(id): Path<String>, r
         None => app_url.clone(),
     };
     ld.insert("url".into(), url.into());
-    ld.insert("applicationCategory".into(), app["appType"].as_str().filter(|t| !t.is_empty()).unwrap_or("WebApplication").into());
-    ld.insert("operatingSystem".into(), "Web".into());
+    let stack: Vec<&str> = app["techStack"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let platforms = platforms_of(&app);
+    let primary = platforms.first().and_then(|p| p.0);
+    let category = primary.map_or_else(|| app["appType"].as_str().filter(|t| !t.is_empty()).unwrap_or("WebApplication"), |k| k.0);
+    ld.insert("applicationCategory".into(), category.into());
+    let mut systems: Vec<&str> = Vec::new();
+    for os in platforms.iter().filter_map(|p| p.0.and_then(|k| k.1)) {
+        if !systems.contains(&os) {
+            systems.push(os);
+        }
+    }
+    if systems.is_empty() && primary.is_none() {
+        systems.push("Web");
+    }
+    if !systems.is_empty() {
+        ld.insert("operatingSystem".into(), systems.join(", ").into());
+    }
     if app["image"].as_str().is_some_and(|i| !i.is_empty()) {
         ld.insert("image".into(), app["image"].clone());
     }
-    let stack: Vec<&str> = app["techStack"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     if !stack.is_empty() {
         ld.insert("softwareRequirements".into(), stack.join(", ").into());
     }
@@ -753,22 +883,23 @@ pub async fn home(State(state): State<AppState>, req: Request) -> Response {
             "contactPoint": { "@type": "ContactPoint", "contactType": "General Inquiries", "email": cs("contactEmail").unwrap_or("contact@example.com") },
             "sameAs": c.get("socialLinks").cloned().unwrap_or(json!([])),
         },
-        {
-            "@context": "https://schema.org", "@type": "Person", "name": cs("name").unwrap_or("Portfolio Owner"), "url": base,
+        with_location(json!({
+            "@context": "https://schema.org", "@type": "Person", "name": cs("authorName").or(home["name"].as_str()).unwrap_or("Portfolio Owner"), "url": base,
             "description": cs("description").unwrap_or("Full Stack Developer & Designer"), "image": cs("profileImage").unwrap_or("/og-image.png"),
             "email": cs("email").unwrap_or("contact@example.com"), "jobTitle": cs("title").unwrap_or("Full Stack Developer"),
             "worksFor": cs("company").unwrap_or("Self-employed"), "sameAs": c.get("socialLinks").cloned().unwrap_or(json!([])),
-        },
+        }), based_in(c)),
     ]));
 
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
-    let mut fallback = format!("<main><h1>{}</h1><p>{}</p><ul>", escape(&s(&home, "name")), escape(&site.description));
+    let mut fallback = format!("<main><h1>{}</h1><p>{}</p>{}<ul>", escape(&s(&home, "name")), escape(&site.description), location_line(&site.config));
     for p in projects.iter().take(6) {
         fallback.push_str(&format!(r#"<li><a href="/projects/{}">{}</a></li>"#, escape(&pages::entity_slug(p, "project")), escape(&s(p, "name"))));
     }
     for b in &blogs {
         fallback.push_str(&format!(r#"<li><a href="/blogs/{}">{}</a></li>"#, escape(&s(b, "slug")), escape(&s(b, "title"))));
     }
+    fallback.push_str(&site_links(&site.config, true));
     fallback.push_str("</ul></main>");
     let page = json!({ "home": home, "about": about, "projects": projects, "blogs": blogs, "config": site.config });
     render(&web, &state, req.uri.path(), &req.headers, &site, StatusCode::OK, head.render(), shell, page, fallback)
@@ -1487,12 +1618,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn app_kinds_follow_the_type_then_the_stack() {
+        assert_eq!(app_kind("Android app", &[]), Some(("MobileApplication", Some("Android"), false)));
+        assert_eq!(app_kind("Web app", &[]).map(|k| k.2), Some(true));
+        assert_eq!(app_kind("Application", &["Rust", "Desktop APP"]).map(|k| k.0), Some("DesktopEnhancementApplication"));
+        assert_eq!(app_kind("Library", &[]).map(|k| k.1), Some(None));
+        assert_eq!(app_kind("Application", &["Rust"]), None);
+    }
+
+    #[test]
+    fn platforms_are_stored_or_read_from_the_single_columns() {
+        let domus = json!({ "appType": "Desktop app", "hostedUrl": "https://d.example", "platforms": [
+            { "kind": "desktop", "url": "https://gh.example/releases" }, { "kind": "web", "url": " https://d.example " }, { "kind": "nope" }, "x",
+        ] });
+        let got: Vec<_> = platforms_of(&domus).into_iter().map(|(k, u)| (k.map(|k| k.0), u)).collect();
+        assert_eq!(got, [(Some("DesktopEnhancementApplication"), "https://gh.example/releases".into()), (Some("WebApplication"), "https://d.example".into())]);
+        let legacy = json!({ "appType": "Application", "techStack": ["Kotlin", "Android"], "hostedUrl": "https://play.example", "platforms": null });
+        assert_eq!(platforms_of(&legacy), [(app_kind("android", &[]), "https://play.example".to_string())]);
+    }
+
+    #[test]
     fn descriptions_are_cut_at_a_word() {
         assert_eq!(clamp_description("  short   text "), "short text");
         let long = "word ".repeat(60);
         let cut = clamp_description(&long);
         assert!(cut.chars().count() <= 160 && cut.ends_with("word…"), "{cut}");
         assert_eq!(clamp_description(&"x".repeat(200)).chars().count(), 160);
+    }
+
+    #[test]
+    fn location_reaches_crawlers_only_when_set() {
+        let set = json!({ "contactLocation": " Pune, <Maharashtra> " });
+        let person = with_location(json!({ "@type": "Person" }), based_in(&set));
+        assert_eq!(person["address"], "Pune, <Maharashtra>");
+        assert_eq!(person["homeLocation"]["name"], "Pune, <Maharashtra>");
+        assert_eq!(location_line(&set), "<p>Based in Pune, &lt;Maharashtra&gt;</p>");
+        let blank = json!({ "contactLocation": "  " });
+        assert_eq!(with_location(json!({}), based_in(&blank)), json!({}));
+        assert_eq!(location_line(&blank), "");
     }
 
     #[test]

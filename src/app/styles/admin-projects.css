@@ -165,6 +165,73 @@
     color: var(--adm-accent-ink);
   }
 
+  /* App kind picker (DeploymentForm): one tile per kind, a radio group underneath. */
+  .adm-kind-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    gap: 0.5rem;
+  }
+
+  .adm-kind {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.625rem;
+    min-height: 4.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--hairline-strong);
+    border-radius: 10px;
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .adm-kind-icon {
+    font-size: 1.125rem;
+    color: var(--adm-hint);
+    transition: color 0.15s ease;
+  }
+
+  .adm-kind:hover {
+    background: var(--bg-hover);
+    color: var(--text-bright);
+  }
+
+  .adm-kind:has(input:checked) {
+    border-color: var(--accent-cyan);
+    background: color-mix(in srgb, var(--accent-cyan) 12%, transparent);
+    color: var(--adm-accent-ink);
+  }
+
+  .adm-kind:has(input:checked) .adm-kind-icon {
+    color: var(--accent-cyan);
+  }
+
+  .adm-kind:has(input:focus-visible) {
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 2px;
+  }
+
+  /* One block per platform an app ships on. */
+  .adm-platform {
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+    padding: 0.875rem;
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+  }
+
+  .adm-platform-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+  }
+
   .adm-prj-dialog-framed {
     display: flex;
     flex-direction: column;

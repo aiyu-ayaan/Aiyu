@@ -2,7 +2,8 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { FaArrowUpRightFromSquare, FaMagnifyingGlass } from 'react-icons/fa6';
+import { FaArrowUpRightFromSquare, FaChevronRight, FaMagnifyingGlass } from 'react-icons/fa6';
+import { isHttpUrl, platformsOf } from '@/lib/appKinds';
 import DeploymentDialog from '../DeploymentDialog';
 import useDevicePerformance from '../../../hooks/useDevicePerformance';
 import { useV2Fx, refreshScrollTriggersSoon } from '../../landing/v2/gsap3d';
@@ -63,6 +64,7 @@ const DeploymentsV2 = ({ data }) => {
                 deployment?.name,
                 deployment?.description,
                 deployment?.appType,
+                ...platformsOf(deployment).flatMap((platform) => [platform.label, platform.provider]),
                 deployment?.environment,
                 deployment?.hostingProvider,
                 deployment?.hostedUrl,
@@ -188,6 +190,9 @@ const DeploymentsV2 = ({ data }) => {
                             const status = normalizeStatus(deployment?.status);
                             const statusColor = getStatusColor(status);
                             const stack = Array.isArray(deployment?.techStack) ? deployment.techStack.slice(0, 4) : [];
+                            const platforms = platformsOf(deployment);
+                            const linked = platforms.filter((platform) => isHttpUrl(platform.url));
+                            const meta = [status, platforms[0].provider, platforms[0].channel].filter(Boolean).join(' · ');
 
                             return (
                                 <div
@@ -221,24 +226,48 @@ const DeploymentsV2 = ({ data }) => {
                                             {deployment?.description}
                                         </p>
                                         <p className="mt-3 font-mono text-xs uppercase tracking-[0.15em]" style={{ color: `color-mix(in srgb, ${statusColor} 70%, var(--text-secondary))` }}>
-                                            {status} · {deployment?.hostingProvider || 'unknown host'} · {deployment?.environment || 'production'}
+                                            {meta}
                                             {stack.length ? ` · ${stack.join(' / ')}` : ''}
                                         </p>
                                     </button>
 
-                                    <span className="col-span-10 col-start-3 font-mono text-xs sm:col-span-3 sm:col-start-10 sm:justify-self-end sm:text-sm">
-                                        {deployment?.hostedUrl ? (
-                                            <Link
-                                                href={deployment.hostedUrl}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="inline-flex items-center gap-2 whitespace-nowrap underline-offset-4 hover:underline"
+                                    {/* What it is, then how to get it: a store/download/package link, or the details dialog. */}
+                                    <span className="col-span-10 col-start-3 flex flex-col items-start gap-2 font-mono text-xs sm:col-span-3 sm:col-start-10 sm:items-end sm:justify-self-end sm:text-sm">
+                                        <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end" style={{ color: 'var(--text-secondary)' }}>
+                                            {platforms.map((platform) => {
+                                                const Icon = platform.kind.icon;
+                                                return (
+                                                    <span key={platform.kind.value} className="inline-flex items-center gap-1.5">
+                                                        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                                                        {platform.label}
+                                                    </span>
+                                                );
+                                            })}
+                                        </span>
+                                        {linked.length > 0 ? (
+                                            linked.map((platform) => (
+                                                <Link
+                                                    key={platform.kind.value}
+                                                    href={platform.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    aria-label={`${platform.kind.action} ${deployment?.name} (opens in a new tab)`}
+                                                    className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap underline-offset-4 hover:underline sm:min-h-0"
+                                                    style={{ color: statusColor }}
+                                                >
+                                                    {platform.kind.action} <FaArrowUpRightFromSquare className="h-3 w-3" aria-hidden="true" />
+                                                </Link>
+                                            ))
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedDeployment(deployment)}
+                                                aria-label={`Details for ${deployment?.name}`}
+                                                className="inline-flex min-h-11 cursor-pointer items-center gap-2 whitespace-nowrap underline-offset-4 hover:underline sm:min-h-0"
                                                 style={{ color: statusColor }}
                                             >
-                                                open --app <FaArrowUpRightFromSquare className="h-3 w-3" aria-hidden="true" />
-                                            </Link>
-                                        ) : (
-                                            <span style={{ color: 'var(--text-muted)' }}>no public url</span>
+                                                cat --details <FaChevronRight className="h-3 w-3" aria-hidden="true" />
+                                            </button>
                                         )}
                                     </span>
                                 </div>

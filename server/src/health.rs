@@ -160,9 +160,20 @@ struct Target {
 
 /// Every app with an address, then the enabled custom targets; one per URL.
 async fn targets(state: &AppState) -> anyhow::Result<Vec<Target>> {
-    let apps: Vec<(String, String)> = sqlx::query_as(r#"SELECT name, "hostedUrl" FROM "Deployment" WHERE "hostedUrl" IS NOT NULL"#).fetch_all(&state.db).await?;
+    let apps: Vec<(String, String)> = sqlx::query_as(
+        r#"SELECT name, json_object('appType', "appType", 'hostedUrl', "hostedUrl", 'techStack', json("techStack"), 'platforms', json("platforms")) FROM "Deployment""#,
+    )
+    .fetch_all(&state.db)
+    .await?;
     let custom: Vec<(String, String)> = sqlx::query_as(r#"SELECT label, url FROM "UptimeTarget" WHERE enabled"#).fetch_all(&state.db).await?;
-    let apps = apps.into_iter().filter(|a| !a.1.trim().is_empty()).map(|(label, url)| Target { url: url.trim().to_string(), label, source: "deployment" });
+    // Every platform served from the app's own server; a store listing, download page or package registry is not.
+    let apps = apps.into_iter().flat_map(|(label, row)| {
+        let row: Value = serde_json::from_str(&row).unwrap_or_default();
+        crate::web::platforms_of(&row)
+            .into_iter()
+            .filter(|(kind, url)| !url.is_empty() && kind.is_none_or(|k| k.2))
+            .map(move |(_, url)| Target { url, label: label.clone(), source: "deployment" })
+    });
     let custom = custom.into_iter().map(|(label, url)| Target { url, label, source: "custom" });
     let mut seen: Vec<Target> = Vec::new();
     for target in apps.chain(custom) {

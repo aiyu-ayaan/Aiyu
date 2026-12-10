@@ -432,6 +432,29 @@ pub async fn fetch_readme(state: &AppState, full_name: &str, token: Option<&str>
     Some(truncate(&absolutize(&markdown, full_name, branch), README_MAX))
 }
 
+/// The platforms a release ships binaries for, from its asset file names (what a CI build uploads):
+/// `android` for .apk/.aab, `ios` for .ipa, `desktop` for installers and Linux packages.
+pub fn release_kinds(assets: &[&str]) -> Vec<&'static str> {
+    const BY_EXTENSION: &[(&str, &[&str])] = &[
+        ("android", &[".apk", ".aab"]),
+        ("ios", &[".ipa"]),
+        ("desktop", &[".exe", ".msi", ".msix", ".dmg", ".pkg", ".appimage", ".deb", ".rpm", ".flatpak", ".snap"]),
+    ];
+    let names: Vec<String> = assets.iter().map(|a| a.to_lowercase()).collect();
+    BY_EXTENSION.iter().filter(|(_, ext)| names.iter().any(|n| ext.iter().any(|e| n.ends_with(e)))).map(|(kind, _)| *kind).collect()
+}
+
+/// The latest release's asset names, or None when the repo has no release (or GitHub cannot be reached).
+pub async fn latest_release_assets(state: &AppState, full_name: &str, token: Option<&str>) -> Option<Vec<String>> {
+    if !safe_name(full_name) {
+        return None;
+    }
+    let req = request(state, format!("{API}/repos/{full_name}/releases/latest"), token, "application/vnd.github+json");
+    let res = github::guarded(req, Some(env_ms("GITHUB_UPSTREAM_TIMEOUT_MS", 2_500))).await.ok().filter(|r| r.status().is_success())?;
+    let release: Value = res.json().await.ok()?;
+    Some(release["assets"].as_array()?.iter().filter_map(|a| a["name"].as_str().map(str::to_string)).collect())
+}
+
 // ── persistence ────────────────────────────────────────────────────────────────────────────────────────
 
 /// `getGithubToken`: the stored token, else `GITHUB_TOKEN`.
@@ -622,6 +645,13 @@ mod tests {
             let (text, max) = (case["text"].as_str().unwrap(), case["max"].as_u64().unwrap() as usize);
             assert_eq!(truncate(text, max), case["out"].as_str().unwrap(), "{text:?} {max}");
         }
+    }
+
+    #[test]
+    fn release_assets_name_their_platforms() {
+        assert_eq!(release_kinds(&["domus-1.2.apk", "Domus_Setup.EXE", "domus.AppImage", "checksums.txt"]), ["android", "desktop"]);
+        assert_eq!(release_kinds(&["app.ipa"]), ["ios"]);
+        assert!(release_kinds(&["source.tar.gz", "notes.md"]).is_empty());
     }
 
     #[test]

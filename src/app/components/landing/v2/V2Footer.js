@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { FaArrowUp } from 'react-icons/fa';
 import { getIconByName } from '@/lib/icons';
 import { v2PublicPath } from '@/lib/siteVersion';
+import { otherSites } from '@/lib/sites';
+import { FaArrowUpRightFromSquare } from 'react-icons/fa6';
+
+const FOOTER_SITES = 3;
 
 const V2Footer = ({ name, config, socialData, packageVersion }) => {
     const sitemapLinks = [
@@ -22,6 +26,12 @@ const V2Footer = ({ name, config, socialData, packageVersion }) => {
     const socials = (socialData || [])
         .map((social) => ({ ...social, icon: getIconByName(social.iconName) }))
         .filter((social) => social.url && !social.isHidden && social.icon);
+
+    const sites = otherSites(config);
+    // A fourth column only when there are sites to list; otherwise the original three-column footer.
+    const layout = sites.length
+        ? { grid: 'grid grid-cols-1 gap-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]', intro: 'sm:col-span-2 lg:col-span-1', column: '' }
+        : { grid: 'grid grid-cols-1 gap-12 md:grid-cols-12', intro: 'md:col-span-6', column: 'md:col-span-3' };
 
     const currentYear = new Date().getFullYear();
     const primaryText = config?.footerText || `Crafted with intent by ${name || 'the developer'}.`;
@@ -46,8 +56,8 @@ const V2Footer = ({ name, config, socialData, packageVersion }) => {
             </span>
 
             <div className="relative mx-auto w-full max-w-7xl px-6 py-16 sm:py-20 lg:px-10">
-                <div className="grid grid-cols-1 gap-12 md:grid-cols-12">
-                    <div className="md:col-span-6">
+                <div className={layout.grid}>
+                    <div className={layout.intro}>
                         <p className="font-mono text-xs font-semibold uppercase tracking-[0.35em]" style={{ color: 'var(--accent-cyan)' }}>
                             /eof
                         </p>
@@ -56,7 +66,7 @@ const V2Footer = ({ name, config, socialData, packageVersion }) => {
                         </p>
                     </div>
 
-                    <div className="md:col-span-3">
+                    <div className={layout.column}>
                         <p className="mb-4 font-mono text-[0.7rem] uppercase tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
                             $ sitemap
                         </p>
@@ -75,7 +85,7 @@ const V2Footer = ({ name, config, socialData, packageVersion }) => {
                         </ul>
                     </div>
 
-                    <div className="md:col-span-3">
+                    <div className={layout.column}>
                         <p className="mb-4 font-mono text-[0.7rem] uppercase tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
                             $ socials
                         </p>
@@ -101,6 +111,44 @@ const V2Footer = ({ name, config, socialData, packageVersion }) => {
                             )}
                         </ul>
                     </div>
+
+                    {sites.length > 0 && (
+                        <div>
+                            <p className="mb-4 font-mono text-[0.7rem] uppercase tracking-[0.3em]" style={{ color: 'var(--text-muted)' }}>
+                                $ network
+                            </p>
+                            <ul className="space-y-3 font-mono text-sm">
+                                {sites.slice(0, FOOTER_SITES).map((site) => (
+                                    <li key={site.url}>
+                                        <a
+                                            href={site.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="group inline-flex flex-col underline-offset-4"
+                                        >
+                                            <span className="inline-flex items-center gap-2 group-hover:underline" style={{ color: 'var(--text-secondary)' }}>
+                                                <FaArrowUpRightFromSquare aria-hidden="true" className="h-3 w-3" style={{ color: 'var(--accent-orange)' }} />
+                                                {site.name}
+                                            </span>
+                                            <span className="pl-5 text-xs" style={{ color: 'var(--text-tertiary)' }}>{site.host}</span>
+                                            <span className="sr-only">(opens in a new tab)</span>
+                                        </a>
+                                    </li>
+                                ))}
+                                {sites.length > FOOTER_SITES && (
+                                    <li>
+                                        <Link
+                                            href={v2PublicPath(config, '/network')}
+                                            className="underline-offset-4 transition-colors duration-200 hover:underline"
+                                            style={{ color: 'var(--accent-orange)' }}
+                                        >
+                                            → all {sites.length} sites
+                                        </Link>
+                                    </li>
+                                )}
+                            </ul>
+                        </div>
+                    )}
                 </div>
 
                 <div

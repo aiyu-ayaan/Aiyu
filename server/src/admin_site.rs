@@ -63,7 +63,9 @@ pub async fn put_header(State(state): State<AppState>, req: Request) -> Response
 
 /// `PUT` and `POST /api/config`.
 pub async fn put_config(State(state): State<AppState>, req: Request) -> Response {
-    save(state, req, &CONFIG, "Failed to update config", vec![]).await
+    // These pages carry the location, so search engines are told to read them again.
+    let paths = ["/", "/about-me", "/contact-us"].map(str::to_string);
+    save(state, req, &CONFIG, "Failed to update config", vec![write::ping(&paths, "URL_UPDATED")]).await
 }
 
 fn failure(status: StatusCode, message: &str) -> Response {

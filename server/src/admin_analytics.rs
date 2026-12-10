@@ -182,8 +182,18 @@ async fn dashboard(state: &AppState, range: &str, days: u64) -> anyhow::Result<V
         })
         .collect();
 
+    // Events recorded before paths were normalised still hold `/blogs/` or `/blogs?x`: merge them into `/blogs`.
+    let mut paths: Vec<(String, i64)> = Vec::new();
+    for (path, views) in breakdown(state, "path", start).await? {
+        let path = crate::analytics::normalize_path(&path);
+        match paths.iter_mut().find(|p| p.0 == path) {
+            Some(p) => p.1 += views,
+            None => paths.push((path, views)),
+        }
+    }
+    paths.sort_by(|a, b| b.1.cmp(&a.1));
     let mut top_pages = Vec::new();
-    for (path, views) in breakdown(state, "path", start).await?.into_iter().take(8) {
+    for (path, views) in paths.into_iter().take(8) {
         top_pages.push(top_page(state, path, views).await?);
     }
 
