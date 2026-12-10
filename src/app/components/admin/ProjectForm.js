@@ -55,7 +55,7 @@ const ProjectForm = ({ initialData, isEdit = false }) => {
         name: '',
         techStack: '',
         year: '',
-        status: 'Done',
+        status: 'In Progress',
         projectType: '',
         description: '',
         codeLink: '',
