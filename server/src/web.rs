@@ -239,7 +239,31 @@ async fn section(web: &WebApp, state: &AppState, req: &Parts, site: Site, sec: &
     let shell = pages::shell_data(state, &site.config).await;
     let mut head = section_head(&site, &social, sec.path, &format!("{} | {}", sec.title, site.base_name), sec.description, sec.path);
     head.json_ld.push(breadcrumb(&site, &shell, sec.path, sec.crumb, &[]));
+    let location = based_in(&site.config);
+    if location.is_some() && matches!(sec.path, "/about-me" | "/contact-us") {
+        let name = site.config["authorName"].as_str().filter(|v| !v.is_empty()).or(shell["aboutName"].as_str()).unwrap_or(&site.base_name);
+        head.json_ld.push(with_location(json!({ "@context": "https://schema.org", "@type": "Person", "name": name, "url": site.base_url }), location));
+    }
     render(web, state, req.uri.path(), &req.headers, &site, StatusCode::OK, head.render(), shell, page, fallback)
+}
+
+/// The location set in Admin → Contact; None when blank, so crawlers never get a placeholder.
+fn based_in(config: &Value) -> Option<&str> {
+    config["contactLocation"].as_str().map(str::trim).filter(|v| !v.is_empty())
+}
+
+/// Adds the location to a schema.org Person.
+fn with_location(mut person: Value, location: Option<&str>) -> Value {
+    if let Some(l) = location {
+        person["address"] = l.into();
+        person["homeLocation"] = json!({ "@type": "Place", "name": l });
+    }
+    person
+}
+
+/// The same fact as visible text in the crawler HTML, for agents that read no JSON-LD.
+fn location_line(config: &Value) -> String {
+    based_in(config).map(|l| format!("<p>Based in {}</p>", escape(l))).unwrap_or_default()
 }
 
 /// A page's `generateMetadata` after `applySocialOverrides(base, social, key, { baseUrl, fallbackImage: config.ogImage })`:
@@ -280,9 +304,10 @@ pub async fn about_me(State(state): State<AppState>, req: Request) -> Response {
     let req = req.into_parts().0;
     let about = pages::singleton(&state.db, "About", false).await;
     let s = |k: &str| about.get(k).and_then(Value::as_str).unwrap_or_default();
-    let fallback = format!("<main><h1>{}</h1><p>{}</p></main>", escape(s("name")), escape(s("professionalSummary")));
+    let site = Site::load(&state).await;
+    let fallback = format!("<main><h1>{}</h1><p>{}</p>{}</main>", escape(s("name")), escape(s("professionalSummary")), location_line(&site.config));
     let sec = Section { path: "/about-me", crumb: "About Me", title: "About Me", description: "Learn more about my background, skills, and experience." };
-    section(&web, &state, &req, Site::load(&state).await, &sec, json!({ "about": about }), fallback).await
+    section(&web, &state, &req, site, &sec, json!({ "about": about }), fallback).await
 }
 
 /// Crawler HTML for a list page: heading plus one link per item.
@@ -373,7 +398,7 @@ pub async fn contact(State(state): State<AppState>, req: Request) -> Response {
         "hasResume": resume.is_some(),
         "resumeHref": resume.unwrap_or("#"),
     });
-    let fallback = format!("<main><h1>Contact</h1><p>{}</p></main>", escape(page["status"].as_str().unwrap_or_default()));
+    let fallback = format!("<main><h1>Contact</h1><p>{}</p>{}</main>", escape(page["status"].as_str().unwrap_or_default()), location_line(c));
     let sec = Section { path: "/contact-us", crumb: "Contact", title: "Contact", description: "Let's collaborate on something amazing." };
     section(&web, &state, &req, site, &sec, page, fallback).await
 }
@@ -753,16 +778,16 @@ pub async fn home(State(state): State<AppState>, req: Request) -> Response {
             "contactPoint": { "@type": "ContactPoint", "contactType": "General Inquiries", "email": cs("contactEmail").unwrap_or("contact@example.com") },
             "sameAs": c.get("socialLinks").cloned().unwrap_or(json!([])),
         },
-        {
-            "@context": "https://schema.org", "@type": "Person", "name": cs("name").unwrap_or("Portfolio Owner"), "url": base,
+        with_location(json!({
+            "@context": "https://schema.org", "@type": "Person", "name": cs("authorName").or(home["name"].as_str()).unwrap_or("Portfolio Owner"), "url": base,
             "description": cs("description").unwrap_or("Full Stack Developer & Designer"), "image": cs("profileImage").unwrap_or("/og-image.png"),
             "email": cs("email").unwrap_or("contact@example.com"), "jobTitle": cs("title").unwrap_or("Full Stack Developer"),
             "worksFor": cs("company").unwrap_or("Self-employed"), "sameAs": c.get("socialLinks").cloned().unwrap_or(json!([])),
-        },
+        }), based_in(c)),
     ]));
 
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
-    let mut fallback = format!("<main><h1>{}</h1><p>{}</p><ul>", escape(&s(&home, "name")), escape(&site.description));
+    let mut fallback = format!("<main><h1>{}</h1><p>{}</p>{}<ul>", escape(&s(&home, "name")), escape(&site.description), location_line(&site.config));
     for p in projects.iter().take(6) {
         fallback.push_str(&format!(r#"<li><a href="/projects/{}">{}</a></li>"#, escape(&pages::entity_slug(p, "project")), escape(&s(p, "name"))));
     }
@@ -1493,6 +1518,18 @@ mod tests {
         let cut = clamp_description(&long);
         assert!(cut.chars().count() <= 160 && cut.ends_with("word…"), "{cut}");
         assert_eq!(clamp_description(&"x".repeat(200)).chars().count(), 160);
+    }
+
+    #[test]
+    fn location_reaches_crawlers_only_when_set() {
+        let set = json!({ "contactLocation": " Pune, <Maharashtra> " });
+        let person = with_location(json!({ "@type": "Person" }), based_in(&set));
+        assert_eq!(person["address"], "Pune, <Maharashtra>");
+        assert_eq!(person["homeLocation"]["name"], "Pune, <Maharashtra>");
+        assert_eq!(location_line(&set), "<p>Based in Pune, &lt;Maharashtra&gt;</p>");
+        let blank = json!({ "contactLocation": "  " });
+        assert_eq!(with_location(json!({}), based_in(&blank)), json!({}));
+        assert_eq!(location_line(&blank), "");
     }
 
     #[test]

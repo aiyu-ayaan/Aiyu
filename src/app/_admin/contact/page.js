@@ -31,10 +31,6 @@ export default function ContactAdminPage() {
         n8nWebhookAuthKey: '',
         n8nWebhookEnabled: true,
         contactStatus: 'Open to opportunities',
-        resume: {
-            type: 'url',
-            value: '',
-        },
     });
 
     const [messages, setMessages] = useState([]);
@@ -90,7 +86,6 @@ export default function ContactAdminPage() {
                     n8nWebhookAuthKey: data.n8nWebhookAuthKey || '',
                     n8nWebhookEnabled: data.n8nWebhookEnabled !== undefined ? data.n8nWebhookEnabled : true,
                     contactStatus: data.contactStatus || 'Open to opportunities',
-                    resume: data.resume || { type: 'url', value: '' },
                 });
             }
         } catch (error) {
@@ -356,12 +351,12 @@ export default function ContactAdminPage() {
                         <div className="adm-stack">
                             <Panel title="Public contact details">
                                 <div className="grid gap-4 md:grid-cols-3">
-                                    <Field label="Location" help="Displayed on the public contact section.">
+                                    <Field label="Location" help="City shown on the contact page and sent to search engines and AI agents.">
                                         <input
                                             type="text"
                                             value={config.contactLocation}
                                             onChange={(e) => setConfig({ ...config, contactLocation: e.target.value })}
-                                            placeholder="San Francisco, CA"
+                                            placeholder="Pune, Maharashtra"
                                             className="adm-input"
                                         />
                                     </Field>
