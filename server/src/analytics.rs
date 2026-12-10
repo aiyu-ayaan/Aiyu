@@ -22,7 +22,7 @@ use std::{
 use crate::{AppState, api::truthy, db::new_id, limit, limit::header_str, session::session_cookie, site_api::js_string};
 
 const EVENT_TYPES: [&str; 4] = ["pageview", "entity_view", "contact_submit", "outbound_click"];
-const ENTITY_TYPES: [&str; 4] = ["blog", "project", "app", "gallery"];
+const ENTITY_TYPES: [&str; 5] = ["blog", "project", "app", "gallery", "ai-section"];
 /// What Next sees as its own host: `request.url` carries the server's address, not the public one.
 const SELF_HOST: &str = "localhost";
 
