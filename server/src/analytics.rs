@@ -59,10 +59,23 @@ fn referrer_host(referrer: &Value) -> String {
     host.strip_prefix("www.").unwrap_or(&host).to_string()
 }
 
-fn referrer_type(host: &str) -> &'static str {
+/// The hosts that make a referrer `internal`: the canonical site host, the host this request came to, and
+/// `localhost`; lowercase, port and `www.` dropped.
+fn own_hosts(parts: &Parts) -> Vec<String> {
+    let bare = |h: &str| {
+        let h = h.trim().to_ascii_lowercase();
+        let h = h.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map_or(h.as_str(), |(h, _)| h).to_string();
+        h.strip_prefix("www.").map(str::to_string).unwrap_or(h)
+    };
+    let canonical = url::Url::parse(&crate::web::site_url()).ok().and_then(|u| u.host_str().map(bare));
+    let request = Some(bare(&header_str(&parts.headers, "host"))).filter(|h| !h.is_empty());
+    [canonical, request, Some(SELF_HOST.to_string())].into_iter().flatten().collect()
+}
+
+fn referrer_type(host: &str, own: &[String]) -> &'static str {
     match () {
         _ if host.is_empty() => "direct",
-        _ if host == SELF_HOST => "internal",
+        _ if own.iter().any(|h| h == host) => "internal",
         _ if SEARCH.is_match(host) => "search",
         _ if SOCIAL.is_match(host) => "social",
         _ => "external",
@@ -186,7 +199,7 @@ async fn record(state: &AppState, parts: &Parts, client: &str, payload: &Value) 
     .bind(&entity_id)
     .bind(entity_slug)
     .bind(&referrer)
-    .bind(referrer_type(&referrer))
+    .bind(referrer_type(&referrer, &own_hosts(parts)))
     .bind(device(&ua))
     .bind(country)
     .bind(hash)
@@ -274,11 +287,14 @@ mod tests {
         let host = |s: &str| referrer_host(&Value::String(s.into()));
         assert_eq!(host("https://WWW.Google.com/search?q=secret"), "google.com");
         assert_eq!(host("not a url"), "");
-        assert_eq!(referrer_type(""), "direct");
-        assert_eq!(referrer_type("localhost"), "internal");
-        assert_eq!(referrer_type("google.co.in"), "search");
-        assert_eq!(referrer_type("t.co"), "social");
-        assert_eq!(referrer_type("example.com"), "external");
+        let own = ["me.aiyu.co.in".to_string(), "localhost".to_string()];
+        assert_eq!(referrer_type("", &own), "direct");
+        assert_eq!(referrer_type("localhost", &own), "internal");
+        assert_eq!(referrer_type("me.aiyu.co.in", &own), "internal");
+        assert_eq!(referrer_type("learn.aiyu.co.in", &own), "external");
+        assert_eq!(referrer_type("google.co.in", &own), "search");
+        assert_eq!(referrer_type("t.co", &own), "social");
+        assert_eq!(referrer_type("example.com", &own), "external");
     }
 
     #[test]

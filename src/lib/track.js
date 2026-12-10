@@ -55,12 +55,19 @@ function send(payload) {
     }
 }
 
+// `document.referrer` never changes on client-side navigation, so later page views would all repeat the entry
+// referrer (a search engine, say). After the first view, the page the visitor came from is the previous one here.
+let previousUrl = null;
+
 /** Record a page view for the given path (defaults to current location). */
 export function trackPageview(path) {
-    send({
+    const payload = {
         type: 'pageview',
         path: path || (isBrowser() ? window.location.pathname : '/'),
-    });
+    };
+    if (previousUrl) payload.referrer = previousUrl;
+    if (isBrowser()) previousUrl = window.location.href;
+    send(payload);
 }
 
 /** Record a view of a specific entity (blog/project/app/gallery). */
