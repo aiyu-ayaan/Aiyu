@@ -425,6 +425,48 @@ fn detail_head(site: &Site, row: &Value, canonical: &str, og_type: &str, kind: &
     head
 }
 
+/// (schema.org applicationCategory, operatingSystem, served over HTTP) for one kind of app.
+pub type AppKind = (&'static str, Option<&'static str>, bool);
+
+/// What an /apps entry is, from its appType and then its tech stack; mirror of `appKind` in src/lib/appKinds.js.
+/// Gives (schema.org applicationCategory, operatingSystem, whether its link is a server worth an uptime ping).
+/// `None` when nothing matches (an "Other" app): callers keep its own type and treat it as hosted.
+pub fn app_kind(app_type: &str, stack: &[&str]) -> Option<AppKind> {
+    const KINDS: &[(&[&str], AppKind)] = &[
+        (&["web", "site", "website", "webapp", "pwa"], ("WebApplication", Some("Web"), true)),
+        (&["api", "service", "worker", "backend", "server", "bot"], ("DeveloperApplication", Some("Web"), true)),
+        (&["android", "apk"], ("MobileApplication", Some("Android"), false)),
+        (&["ios", "iphone", "ipad"], ("MobileApplication", Some("iOS"), false)),
+        (&["desktop", "windows", "linux", "macos", "electron", "tauri"], ("DesktopEnhancementApplication", None, false)),
+        (&["library", "lib", "sdk", "package", "crate", "framework", "plugin"], ("DeveloperApplication", None, false)),
+        (&["cli", "terminal", "tui"], ("DeveloperApplication", None, false)),
+    ];
+    let of = |text: &str| {
+        let text = text.to_lowercase();
+        let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        KINDS.iter().find(|(keys, _)| keys.iter().any(|k| words.contains(k))).map(|(_, kind)| *kind)
+    };
+    of(app_type).or_else(|| stack.iter().find_map(|t| of(t)))
+}
+
+/// Where an app ships, primary first: (kind, url); mirror of `platformsOf` in src/lib/appKinds.js. Stored
+/// `platforms` win; older rows read as one platform from appType / techStack / hostedUrl. `None` is an "Other" kind.
+pub fn platforms_of(app: &Value) -> Vec<(Option<AppKind>, String)> {
+    const VALUES: &[&str] = &["web", "api", "android", "ios", "desktop", "library", "cli", "other"];
+    let url = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    let stored: Vec<_> = app["platforms"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["kind"].as_str().filter(|k| VALUES.contains(k)).map(|k| (app_kind(k, &[]), url(&p["url"]))))
+        .collect();
+    if !stored.is_empty() {
+        return stored;
+    }
+    let stack: Vec<&str> = app["techStack"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    vec![(app_kind(app["appType"].as_str().unwrap_or_default(), &stack), url(&app["hostedUrl"]))]
+}
+
 fn is_http_url(v: &Value) -> bool {
     v.as_str().and_then(|s| reqwest::Url::parse(s).ok()).is_some_and(|u| matches!(u.scheme(), "http" | "https"))
 }
@@ -554,12 +596,26 @@ pub async fn app_detail(State(state): State<AppState>, Path(id): Path<String>, r
         None => app_url.clone(),
     };
     ld.insert("url".into(), url.into());
-    ld.insert("applicationCategory".into(), app["appType"].as_str().filter(|t| !t.is_empty()).unwrap_or("WebApplication").into());
-    ld.insert("operatingSystem".into(), "Web".into());
+    let stack: Vec<&str> = app["techStack"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let platforms = platforms_of(&app);
+    let primary = platforms.first().and_then(|p| p.0);
+    let category = primary.map_or_else(|| app["appType"].as_str().filter(|t| !t.is_empty()).unwrap_or("WebApplication"), |k| k.0);
+    ld.insert("applicationCategory".into(), category.into());
+    let mut systems: Vec<&str> = Vec::new();
+    for os in platforms.iter().filter_map(|p| p.0.and_then(|k| k.1)) {
+        if !systems.contains(&os) {
+            systems.push(os);
+        }
+    }
+    if systems.is_empty() && primary.is_none() {
+        systems.push("Web");
+    }
+    if !systems.is_empty() {
+        ld.insert("operatingSystem".into(), systems.join(", ").into());
+    }
     if app["image"].as_str().is_some_and(|i| !i.is_empty()) {
         ld.insert("image".into(), app["image"].clone());
     }
-    let stack: Vec<&str> = app["techStack"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     if !stack.is_empty() {
         ld.insert("softwareRequirements".into(), stack.join(", ").into());
     }
@@ -1510,6 +1566,26 @@ pub fn script_json(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_kinds_follow_the_type_then_the_stack() {
+        assert_eq!(app_kind("Android app", &[]), Some(("MobileApplication", Some("Android"), false)));
+        assert_eq!(app_kind("Web app", &[]).map(|k| k.2), Some(true));
+        assert_eq!(app_kind("Application", &["Rust", "Desktop APP"]).map(|k| k.0), Some("DesktopEnhancementApplication"));
+        assert_eq!(app_kind("Library", &[]).map(|k| k.1), Some(None));
+        assert_eq!(app_kind("Application", &["Rust"]), None);
+    }
+
+    #[test]
+    fn platforms_are_stored_or_read_from_the_single_columns() {
+        let domus = json!({ "appType": "Desktop app", "hostedUrl": "https://d.example", "platforms": [
+            { "kind": "desktop", "url": "https://gh.example/releases" }, { "kind": "web", "url": " https://d.example " }, { "kind": "nope" }, "x",
+        ] });
+        let got: Vec<_> = platforms_of(&domus).into_iter().map(|(k, u)| (k.map(|k| k.0), u)).collect();
+        assert_eq!(got, [(Some("DesktopEnhancementApplication"), "https://gh.example/releases".into()), (Some("WebApplication"), "https://d.example".into())]);
+        let legacy = json!({ "appType": "Application", "techStack": ["Kotlin", "Android"], "hostedUrl": "https://play.example", "platforms": null });
+        assert_eq!(platforms_of(&legacy), [(app_kind("android", &[]), "https://play.example".to_string())]);
+    }
 
     #[test]
     fn descriptions_are_cut_at_a_word() {

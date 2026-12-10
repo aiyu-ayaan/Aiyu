@@ -368,6 +368,7 @@ pub(crate) fn inner_router(state: AppState) -> Router {
         .route("/api/github/stats", get(github::stats))
         .route("/api/github/config", get(github_admin::config))
         .route("/api/github/sync", get(github_admin::preview))
+        .route("/api/github/releases", get(github_admin::releases))
         .route("/.well-known/api-catalog", get(site_api::api_catalog))
         .route("/.well-known/openapi.json", get(site_api::openapi))
         .route("/.well-known/oauth-authorization-server", get(site_api::oauth_metadata))

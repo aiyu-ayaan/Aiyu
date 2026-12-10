@@ -15,6 +15,7 @@ import {
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
 import { Badge, EmptyState, Loading, PageHeader, Panel, Stat } from '@/app/components/admin/ui';
 import '@/app/styles/admin-projects.css';
+import { platformsOf } from '@/lib/appKinds';
 
 const getStatusMeta = (status) => {
     const normalizedStatus = String(status || '').trim().toLowerCase();
@@ -359,12 +360,14 @@ export default function AdminApps() {
                                             </div>
                                         </div>
                                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                            <Badge title="App type">
-                                                <span className="sr-only">Type: </span>
-                                                {deployment.appType || 'Unspecified'}
-                                            </Badge>
+                                            {platformsOf(deployment).map((platform) => (
+                                                <Badge key={platform.kind.value} title="Platform">
+                                                    <span className="sr-only">Platform: </span>
+                                                    {platform.label}
+                                                </Badge>
+                                            ))}
                                             {deployment.hostingProvider && (
-                                                <Badge title="Hosting provider">
+                                                <Badge title={platformsOf(deployment)[0].kind.provider.label}>
                                                     <span className="sr-only">Provider: </span>
                                                     {deployment.hostingProvider}
                                                 </Badge>
@@ -386,8 +389,8 @@ export default function AdminApps() {
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 className="adm-icon-btn min-h-11 min-w-11"
-                                                aria-label={`Open live URL for ${deployment.name}`}
-                                                title="Open hosted URL"
+                                                aria-label={`Open link for ${deployment.name}`}
+                                                title="Open link"
                                             >
                                                 <FaArrowUpRightFromSquare aria-hidden="true" />
                                             </a>

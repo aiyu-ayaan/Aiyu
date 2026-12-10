@@ -3,6 +3,7 @@
 import React, { useRef } from 'react';
 import Link from 'next/link';
 import { FaArrowUpRightFromSquare, FaArrowLeftLong, FaArrowRightLong } from 'react-icons/fa6';
+import { platformsOf } from '@/lib/appKinds';
 import useDevicePerformance from '../../../hooks/useDevicePerformance';
 import { useV2Fx } from '../../landing/v2/gsap3d';
 
@@ -61,12 +62,18 @@ const AppDetailV2 = ({ deployment, backHref = '/apps', relatedProject = null, le
     const statusColor = getStatusColor(status);
     const stackList = Array.isArray(deployment?.techStack) ? deployment.techStack : [];
 
-    const specs = [
-        ['status', status],
-        ['type', deployment?.appType || 'Application'],
-        ['provider', deployment?.hostingProvider || 'N/A'],
-        ['environment', deployment?.environment || 'N/A'],
-    ];
+    const platforms = platformsOf(deployment);
+    const kind = platforms[0].kind;
+    const linked = platforms.filter((platform) => isExternalHttpUrl(platform.url));
+    // One platform keeps its own field names; several get one row each.
+    const platformSpecs =
+        platforms.length === 1
+            ? [
+                  [kind.provider.label.toLowerCase(), platforms[0].provider || 'N/A'],
+                  [kind.channel.label.toLowerCase(), platforms[0].channel || 'N/A'],
+              ]
+            : platforms.map((platform) => [platform.label.toLowerCase(), [platform.provider, platform.channel].filter(Boolean).join(' · ') || 'N/A']);
+    const specs = [['status', status], ['type', platforms.map((platform) => platform.label).join(' · ')], ...platformSpecs];
 
     return (
         <div ref={sectionRef} className="relative overflow-hidden">
@@ -101,7 +108,7 @@ const AppDetailV2 = ({ deployment, backHref = '/apps', relatedProject = null, le
                             )}
                             <span className="relative inline-flex h-2 w-2 rounded-full" style={{ backgroundColor: statusColor }} />
                         </span>
-                        ~/apps — service
+                        ~/apps/{kind.value}
                     </p>
                     <h1
                         data-v2="line"
@@ -115,17 +122,22 @@ const AppDetailV2 = ({ deployment, backHref = '/apps', relatedProject = null, le
                     </p>
 
                     <div data-v2="rise" className="mt-8 flex flex-wrap gap-3">
-                        {isExternalHttpUrl(deployment?.hostedUrl) ? (
+                        {linked.map((platform, index) => (
                             <Link
-                                href={deployment.hostedUrl}
+                                key={platform.kind.value}
+                                href={platform.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-2 rounded-full px-5 py-2 font-mono text-sm font-semibold transition-transform hover:-translate-y-0.5"
-                                style={{ backgroundColor: statusColor, color: 'var(--bg-primary, #05070d)' }}
+                                style={
+                                    index === 0
+                                        ? { backgroundColor: statusColor, color: 'var(--bg-primary, #05070d)' }
+                                        : { border: `1px solid ${statusColor}`, color: statusColor }
+                                }
                             >
-                                open --app <FaArrowUpRightFromSquare className="h-3 w-3" aria-hidden="true" />
+                                {platform.kind.action} <FaArrowUpRightFromSquare className="h-3 w-3" aria-hidden="true" />
                             </Link>
-                        ) : null}
+                        ))}
 
                         {isExternalHttpUrl(deployment?.blogLink) ? (
                             <Link

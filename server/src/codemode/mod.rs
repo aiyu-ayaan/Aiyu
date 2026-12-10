@@ -235,12 +235,32 @@ async fn check_urls(entry: &CatalogEntry, body: &Value) -> Result<(), String> {
         "apps.create" | "apps.update" => "hostedUrl",
         _ => return Ok(()),
     };
-    let public = match body.get(field) {
+    if !public_or_empty(body.get(field)).await {
+        return Err(format!("body field `{field}` must be a public http(s) address"));
+    }
+    // An app's web/api platform links are pinged too: every `platforms[].url` must pass the same check.
+    if field == "hostedUrl" {
+        let platforms = match body.get("platforms") {
+            None | Some(Value::Null) => &[][..],
+            Some(Value::Array(list)) => list.as_slice(),
+            Some(_) => return Err("body field `platforms` must be a list".into()),
+        };
+        for platform in platforms {
+            if !public_or_empty(platform.get("url")).await {
+                return Err("body field `platforms[].url` must be a public http(s) address".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Missing, empty or a public http(s) address; anything that is not a string fails.
+async fn public_or_empty(value: Option<&Value>) -> bool {
+    match value {
         None | Some(Value::Null) => true,
         Some(Value::String(address)) => address.trim().is_empty() || net::public_address(address.trim()).await,
         Some(_) => false,
-    };
-    if public { Ok(()) } else { Err(format!("body field `{field}` must be a public http(s) address")) }
+    }
 }
 
 /// Calls the route in process as the signed-in admin, and audits a change. Only for checked requests.

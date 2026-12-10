@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
     FaArrowUpRightFromSquare,
+    FaArrowUp,
     FaFileArrowUp,
     FaFloppyDisk,
     FaImage,
@@ -12,11 +13,21 @@ import {
     FaScaleBalanced,
     FaSpinner,
     FaWandMagicSparkles,
+    FaXmark,
 } from 'react-icons/fa6';
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
+import { APP_KINDS, HOSTED_KINDS, detectPlatforms, isHttpUrl, mergePlatforms, platformsOf } from '@/lib/appKinds';
 import BlogLinkInput from './BlogLinkInput';
 import { Badge, Field, Panel } from './ui';
 import '@/app/styles/admin-projects.css';
+
+/** Keep a custom stage; swap a stage from the other vocabulary (Production vs Stable) for the kind's first. */
+const KNOWN_CHANNELS = new Set(APP_KINDS.flatMap((kind) => kind.channel.options));
+const fitChannel = (kind, value) =>
+    kind.channel.options.includes(value) || (value && !KNOWN_CHANNELS.has(value)) ? value : kind.channel.options[0];
+
+const kindOf = (value) => APP_KINDS.find((kind) => kind.value === value) || APP_KINDS[0];
+const newPlatform = (kind) => ({ kind: kind.value, label: '', provider: '', channel: kind.channel.options[0], url: '' });
 
 const getStatusMeta = (status) => {
     const safeStatus = String(status || '').trim().toLowerCase();
@@ -57,12 +68,8 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
     const { toast } = useAdminFeedback();
     const [formData, setFormData] = useState({
         name: '',
-        appType: '',
-        environment: 'Production',
         status: 'Live',
-        hostingProvider: '',
         description: '',
-        hostedUrl: '',
         blogLink: '',
         techStack: '',
         image: '',
@@ -75,16 +82,45 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
     const [uploadingFile, setUploadingFile] = useState(false);
     const [aiEnabled, setAiEnabled] = useState(false);
     const [aiGenerating, setAiGenerating] = useState(null);
+    // Where the app ships, primary first: { kind, label (Other only), provider, channel, url }.
+    const [platforms, setPlatforms] = useState([newPlatform(APP_KINDS[0])]);
+    const primary = platforms[0];
+    const primaryLabel = primary.kind === 'other' ? primary.label : kindOf(primary.kind).label;
 
     useEffect(() => {
         if (!initialData) return;
 
+        // Apps saved before platforms existed read as one platform (kind inferred from type, then stack).
+        setPlatforms(
+            platformsOf(initialData).map((item) => ({
+                kind: item.kind.value,
+                label: item.kind.value === 'other' && item.label !== 'App' ? item.label : '',
+                provider: item.provider,
+                channel: fitChannel(item.kind, item.channel),
+                url: item.url,
+            }))
+        );
         setFormData({
             ...initialData,
             techStack: Array.isArray(initialData.techStack) ? initialData.techStack.join(', ') : '',
             projectId: initialData.projectId || '',
         });
     }, [initialData]);
+
+    const toggleKind = (kind) =>
+        setPlatforms((list) => {
+            if (!list.some((item) => item.kind === kind.value)) {
+                // A new app's untouched default row gives way to the first real pick.
+                const untouched = !isEdit && list.length === 1 && !list[0].url && !list[0].provider && !list[0].label;
+                return untouched ? [newPlatform(kind)] : [...list, newPlatform(kind)];
+            }
+            return list.length > 1 ? list.filter((item) => item.kind !== kind.value) : list;
+        });
+
+    const updatePlatform = (index, field, value) =>
+        setPlatforms((list) => list.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
+
+    const makePrimary = (index) => setPlatforms((list) => [list[index], ...list.filter((_, i) => i !== index)]);
 
     useEffect(() => {
         fetch('/api/projects')
@@ -125,12 +161,34 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
                 techStack: previous.techStack || (Array.isArray(project.techStack) ? project.techStack.join(', ') : ''),
                 image: previous.image || project.image || '',
                 blogLink: previous.blogLink || project.blogLink || '',
-                hostedUrl: previous.hostedUrl || project.repoData?.homepage || '',
             };
         });
+        if (project && !isEdit) detectFromProject(project, { quiet: true });
     };
 
     const linkedProject = projects.find((item) => item._id === formData.projectId);
+    const [detecting, setDetecting] = useState(false);
+
+    /** Fill platforms from the project: release binaries (linked to the release page), homepage, stack and topics. */
+    const detectFromProject = async (project, { quiet = false } = {}) => {
+        setDetecting(true);
+        let release = null;
+        if (project.repoFullName) {
+            try {
+                const response = await fetch(`/api/github/releases?repo=${encodeURIComponent(project.repoFullName)}`);
+                const data = await response.json();
+                if (response.ok && data.success) release = data.data;
+            } catch (releaseError) {
+                console.error('Release lookup failed:', releaseError);
+            }
+        }
+        const detected = detectPlatforms(project, release);
+        setPlatforms((list) => mergePlatforms(list, detected));
+        setDetecting(false);
+        if (quiet) return;
+        const names = detected.map((item) => kindOf(item.kind).label).join(', ');
+        showNotification(detected.length > 0, detected.length > 0 ? `Detected ${names}` : 'No platforms found in the project or its releases');
+    };
 
     useEffect(() => {
         checkAiConfig();
@@ -203,9 +261,9 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
                 apiMode = 'suggest_project_name';
                 prompt = formData.description;
                 context = {
-                    appType: formData.appType,
-                    hostingProvider: formData.hostingProvider,
-                    environment: formData.environment,
+                    appType: primaryLabel,
+                    hostingProvider: primary.provider,
+                    environment: primary.channel,
                     techStack: formData.techStack,
                 };
             } else if (mode === 'description') {
@@ -213,16 +271,16 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
                 prompt = formData.description;
                 context = {
                     name: formData.name,
-                    appType: formData.appType,
-                    hostingProvider: formData.hostingProvider,
+                    appType: primaryLabel,
+                    hostingProvider: primary.provider,
                 };
             } else if (mode === 'tech') {
                 apiMode = 'suggest_tech_stack';
                 prompt = `${formData.name}\n${formData.description}`;
                 context = {
-                    appType: formData.appType,
-                    environment: formData.environment,
-                    hostingProvider: formData.hostingProvider,
+                    appType: primaryLabel,
+                    environment: primary.channel,
+                    hostingProvider: primary.provider,
                 };
             }
 
@@ -271,13 +329,27 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
         setLoading(true);
         setError('');
 
+        const saved = platforms.map((item) => ({
+            kind: item.kind,
+            ...(item.kind === 'other' ? { label: item.label.trim() } : {}),
+            provider: item.provider.trim(),
+            channel: item.channel,
+            url: item.url.trim(),
+        }));
+        // The single columns stay filled from the primary platform for everything that reads them
+        // (search, legal pages, agents); hostedUrl prefers a served address over a store listing.
+        const served = saved.find((item) => HOSTED_KINDS.has(item.kind) && item.url) || saved.find((item) => item.url);
         const payload = {
             ...formData,
+            platforms: saved,
+            appType: primaryLabel.trim(),
+            hostingProvider: saved[0].provider,
+            environment: saved[0].channel,
             techStack: formData.techStack
                 .split(',')
                 .map((item) => item.trim())
                 .filter(Boolean),
-            hostedUrl: (formData.hostedUrl || '').trim(),
+            hostedUrl: served?.url || '',
             blogLink: formData.blogLink ? formData.blogLink.trim() : '',
             image: (formData.image || '').trim(),
             projectId: formData.projectId || null,
@@ -316,6 +388,7 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
     };
 
     const statusMeta = getStatusMeta(formData.status);
+    const linked = platforms.filter((platform) => isHttpUrl(platform.url));
 
     return (
         <form onSubmit={handleSubmit} className="adm-prj-split">
@@ -328,7 +401,32 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
 
                 <Panel title="App identity">
                     <div className="space-y-4">
-                        <div className="grid gap-4 md:grid-cols-2">
+                        <fieldset className="adm-field">
+                            <legend className="adm-label">Where does it run?</legend>
+                            <div className="adm-kind-grid">
+                                {APP_KINDS.map((item) => {
+                                    const Icon = item.icon;
+                                    const checked = platforms.some((platform) => platform.kind === item.value);
+                                    return (
+                                        <label key={item.value} className="adm-kind">
+                                            <input
+                                                type="checkbox"
+                                                value={item.value}
+                                                checked={checked}
+                                                disabled={checked && platforms.length === 1}
+                                                onChange={() => toggleKind(item)}
+                                                className="sr-only"
+                                            />
+                                            <Icon aria-hidden="true" className="adm-kind-icon" />
+                                            <span>{item.label}</span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                            <p className="adm-help">Pick every platform it ships on. Each gets its own link below.</p>
+                        </fieldset>
+
+                        <div>
                             <div className="adm-field">
                                 <div className="flex min-h-5 items-center justify-between gap-2">
                                     <label htmlFor="app-name" className="adm-label">
@@ -362,17 +460,6 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
                                 />
                             </div>
 
-                            <Field label="App type">
-                                <input
-                                    type="text"
-                                    name="appType"
-                                    value={formData.appType}
-                                    onChange={handleChange}
-                                    className="adm-input"
-                                    placeholder="API / Web app / Worker"
-                                    required
-                                />
-                            </Field>
                         </div>
 
                         <div className="adm-field">
@@ -410,35 +497,118 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
                     </div>
                 </Panel>
 
-                <Panel title="Runtime and links">
+                <Panel
+                    title={platforms.length > 1 ? 'Platforms' : 'Platform'}
+                    actions={
+                        linkedProject && (
+                            <button
+                                type="button"
+                                onClick={() => detectFromProject(linkedProject)}
+                                disabled={detecting}
+                                className="adm-btn adm-btn-quiet text-xs"
+                                title="Fill platforms and release links from the linked project"
+                            >
+                                {detecting ? (
+                                    <FaSpinner className="animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <FaWandMagicSparkles aria-hidden="true" />
+                                )}
+                                Detect from project
+                            </button>
+                        )
+                    }
+                >
+                    <ul className="space-y-3">
+                        {platforms.map((platform, index) => {
+                            const kind = kindOf(platform.kind);
+                            const Icon = kind.icon;
+                            const id = `platform-${platform.kind}`;
+                            const channels = kind.channel.options.includes(platform.channel)
+                                ? kind.channel.options
+                                : [platform.channel, ...kind.channel.options];
+                            return (
+                                <li key={platform.kind} className="adm-platform">
+                                    <div className="adm-platform-head">
+                                        <Icon aria-hidden="true" className="adm-kind-icon" />
+                                        <span className="font-medium text-[var(--text-bright)]">{kind.label}</span>
+                                        {index === 0 ? (
+                                            platforms.length > 1 && <Badge tone="info">Primary</Badge>
+                                        ) : (
+                                            <button type="button" onClick={() => makePrimary(index)} className="adm-btn adm-btn-quiet !px-2 text-xs">
+                                                <FaArrowUp aria-hidden="true" /> Make primary
+                                            </button>
+                                        )}
+                                        {platforms.length > 1 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleKind(kind)}
+                                                className="adm-icon-btn ml-auto"
+                                                aria-label={`Remove ${kind.label}`}
+                                                title={`Remove ${kind.label}`}
+                                            >
+                                                <FaXmark aria-hidden="true" />
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="grid gap-4 md:grid-cols-2">
+                                        {platform.kind === 'other' && (
+                                            <Field id={`${id}-label`} label="Type name" help="Shown as the app's type, e.g. Browser extension.">
+                                                <input
+                                                    id={`${id}-label`}
+                                                    type="text"
+                                                    value={platform.label}
+                                                    onChange={(event) => updatePlatform(index, 'label', event.target.value)}
+                                                    className="adm-input"
+                                                    placeholder="Browser extension"
+                                                    required
+                                                />
+                                            </Field>
+                                        )}
+                                        <Field id={`${id}-provider`} label={kind.provider.label}>
+                                            <input
+                                                id={`${id}-provider`}
+                                                type="text"
+                                                value={platform.provider}
+                                                onChange={(event) => updatePlatform(index, 'provider', event.target.value)}
+                                                className="adm-input"
+                                                placeholder={kind.provider.placeholder}
+                                                required={index === 0}
+                                            />
+                                        </Field>
+                                        <Field id={`${id}-channel`} label={kind.channel.label}>
+                                            <select
+                                                id={`${id}-channel`}
+                                                value={platform.channel}
+                                                onChange={(event) => updatePlatform(index, 'channel', event.target.value)}
+                                                className="adm-input"
+                                            >
+                                                {channels.map((option) => (
+                                                    <option key={option} value={option}>
+                                                        {option}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </Field>
+                                        <Field id={`${id}-url`} label={kind.url.label} help={kind.url.help} className="md:col-span-2">
+                                            <input
+                                                id={`${id}-url`}
+                                                type="url"
+                                                value={platform.url}
+                                                onChange={(event) => updatePlatform(index, 'url', event.target.value)}
+                                                className="adm-input font-mono"
+                                                placeholder={kind.url.placeholder}
+                                            />
+                                        </Field>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </Panel>
+
+                <Panel title="Stack and links">
                     <div className="space-y-4">
-                        <div className="grid gap-4 md:grid-cols-2">
-                            <Field label="Hosting provider">
-                                <input
-                                    type="text"
-                                    name="hostingProvider"
-                                    value={formData.hostingProvider}
-                                    onChange={handleChange}
-                                    className="adm-input"
-                                    placeholder="Vercel / AWS / Cloudflare"
-                                    required
-                                />
-                            </Field>
-
-                            <Field label="Environment">
-                                <input
-                                    type="text"
-                                    name="environment"
-                                    value={formData.environment}
-                                    onChange={handleChange}
-                                    className="adm-input"
-                                    placeholder="Production / Staging"
-                                    required
-                                />
-                            </Field>
-                        </div>
-
-                        <div className="grid gap-4 md:grid-cols-2">
+                        <div>
                             <div className="adm-field">
                                 <div className="flex min-h-5 items-center justify-between gap-2">
                                     <label htmlFor="app-techStack" className="adm-label">
@@ -472,17 +642,6 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
                                 />
                                 <p className="adm-help">Comma-separated list of technologies.</p>
                             </div>
-
-                            <Field label="Hosted URL" help="Public endpoint or web application address.">
-                                <input
-                                    type="url"
-                                    name="hostedUrl"
-                                    value={formData.hostedUrl}
-                                    onChange={handleChange}
-                                    className="adm-input font-mono"
-                                    placeholder="https://app.example.com"
-                                />
-                            </Field>
                         </div>
 
                         <BlogLinkInput value={formData.blogLink} onChange={handleChange} />
@@ -532,7 +691,7 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
                             </button>
                         </div>
 
-                        {(initialData?.slug || formData.hostedUrl) && (
+                        {(initialData?.slug || linked.length > 0) && (
                             <div className="pt-3 border-t border-[var(--hairline)] flex flex-wrap gap-2">
                                 {initialData?.slug && (
                                     <Link
@@ -544,16 +703,18 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
                                         View page <FaArrowUpRightFromSquare aria-hidden="true" className="text-xs" />
                                     </Link>
                                 )}
-                                {formData.hostedUrl && (
+                                {linked.map((platform) => (
                                     <a
-                                        href={formData.hostedUrl}
+                                        key={platform.kind}
+                                        href={platform.url}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="adm-btn flex-1"
                                     >
-                                        Open URL <FaArrowUpRightFromSquare aria-hidden="true" className="text-xs" />
+                                        {linked.length > 1 ? kindOf(platform.kind).label : 'Open link'}{' '}
+                                        <FaArrowUpRightFromSquare aria-hidden="true" className="text-xs" />
                                     </a>
-                                )}
+                                ))}
                             </div>
                         )}
                     </div>

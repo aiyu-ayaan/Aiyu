@@ -313,8 +313,12 @@ async fn tokens_cannot_point_the_server_at_private_addresses() {
         let (status, body) = send(&app, &auth, "POST", "/api/deployments", Some(app_body(url))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");
         let (status, body) = send(&app, &auth, "PUT", "/api/deployments/x", Some(json!({ "hostedUrl": url }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");        let platforms = json!({ "platforms": [{ "kind": "android", "url": "https://play.google.com/" }, { "kind": "web", "url": url }] });
+        let (status, body) = send(&app, &auth, "PUT", "/api/deployments/x", Some(platforms)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");
     }
+    let (status, body) = send(&app, &auth, "PUT", "/api/deployments/x", Some(json!({ "platforms": "http://127.0.0.1/" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     // Only a string is an address: the handler would turn anything else into one.
     let (status, body) = send(&app, &auth, "POST", "/api/admin/health/targets", Some(json!({ "url": ["http://127.0.0.1/"] }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
