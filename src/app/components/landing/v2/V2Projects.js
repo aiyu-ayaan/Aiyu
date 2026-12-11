@@ -25,8 +25,8 @@ import { v2PublicPath } from '@/lib/siteVersion';
 
 // Each scene adds about 2.7 viewports of scroll, so the home page shows a few and links the rest.
 const FEATURED_COUNT = 3;
-// The `project` film: 8 s, its opening (title rise) is the first second.
-const FILM = { film: 'project', duration: 8, introEnd: 1, pace: 24 };
+// The `project` film: 8 s; its opening (title, description, window) ends at 1.9 s and plays with the scene change.
+const FILM = { film: 'project', duration: 8, introEnd: 1.9, pace: 26 };
 
 const clip = (text, max) => {
   const value = String(text || '').replace(/\s+/g, ' ').trim();

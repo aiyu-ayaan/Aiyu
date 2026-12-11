@@ -39,7 +39,8 @@ const V2Network = ({ config }) => {
                 id: 'network-hosts',
                 film: 'network',
                 duration: 7,
-                introEnd: 1,
+                // The hub and its command are up by 1.5 s; the opening plays with the scene change.
+                introEnd: 1.5,
                 pace: 22,
                 label: 'network',
                 eyebrow: '/etc/hosts',

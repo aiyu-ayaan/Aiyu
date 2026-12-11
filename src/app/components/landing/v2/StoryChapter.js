@@ -279,7 +279,7 @@ const StoryChapter = ({ chapter, index, total, params }) => {
                 {link && (
                     <Link
                         href={link.href}
-                        className="absolute bottom-16 right-6 z-[3] rounded-full border px-5 py-2.5 font-mono text-xs uppercase tracking-[0.2em] backdrop-blur-md transition-colors duration-200 hover:bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-4 sm:right-28 portrait:bottom-[7.5rem]"
+                        className="absolute bottom-16 right-6 z-[3] rounded-full border px-5 py-2.5 font-mono text-xs uppercase tracking-[0.2em] backdrop-blur-md transition-colors duration-200 hover:bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-4 sm:right-28 portrait:bottom-[7.5rem] portrait:left-6 portrait:right-auto"
                         style={{ borderColor: accent, color: 'var(--text-bright)', backgroundColor: 'color-mix(in srgb, var(--bg-primary) 70%, transparent)' }}
                     >
                         {link.label} <span aria-hidden="true">→</span>

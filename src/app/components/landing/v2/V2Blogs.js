@@ -13,8 +13,8 @@ import { v2PublicPath } from '@/lib/siteVersion';
 
 const SHOWN = 3;
 const ACCENTS = ['var(--accent-purple)', 'var(--accent-pink)', 'var(--accent-cyan)'];
-// The `note` film: 6.5 s, the date lands in its first second.
-const FILM = { film: 'note', duration: 6.5, introEnd: 1, pace: 22 };
+// The `note` film: 6.5 s; its opening (date, page, title) ends at 2.4 s and plays with the scene change.
+const FILM = { film: 'note', duration: 6.5, introEnd: 2.4, pace: 26 };
 
 const clip = (text, max) => {
   const value = String(text || '').replace(/\s+/g, ' ').trim();
