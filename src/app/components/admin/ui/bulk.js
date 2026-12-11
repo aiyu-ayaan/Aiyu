@@ -41,7 +41,6 @@ export function useSelection(ids) {
             clear: () => setPicked(new Set()),
         };
         // `ids` is a fresh array every render; `key` stands for its contents.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [picked, key]);
 }
 

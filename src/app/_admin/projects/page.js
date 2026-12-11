@@ -15,7 +15,7 @@ import {
     FaXmark,
 } from 'react-icons/fa6';
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
-import { Badge, EmptyState, Loading, PageHeader, Panel, Stat } from '@/app/components/admin/ui';
+import { Badge, BulkBar, EmptyState, HiddenSwitch, Loading, PageHeader, Panel, RowCheck, Stat, putJson, useSelection } from '@/app/components/admin/ui';
 import '@/app/styles/admin-projects.css';
 
 const getStatusMeta = (status) => {
@@ -80,6 +80,15 @@ export default function AdminProjects() {
             }
         } catch (error) {
             console.error('Error deleting project', error);
+        }
+    };
+
+    const setProjectHidden = async (project, hidden) => {
+        const res = await putJson(`/api/projects/${project._id}`, { isHidden: hidden });
+        if (res.ok) {
+            setProjects((prev) => prev.map((p) => (p._id === project._id ? { ...p, isHidden: hidden } : p)));
+        } else {
+            toast.error(`Failed to ${hidden ? 'hide' : 'show'} ${project.name}`);
         }
     };
 
@@ -188,6 +197,8 @@ export default function AdminProjects() {
         });
     }, [projects, searchQuery, statusFilter]);
 
+    const selection = useSelection(filteredProjects.map((p) => p._id));
+
     return (
         <div className="adm-page">
             <PageHeader
@@ -266,6 +277,15 @@ export default function AdminProjects() {
                     </div>
                 </div>
 
+                {!loading && (
+                    <BulkBar
+                        selection={selection}
+                        noun="project"
+                        remove={(id) => fetch(`/api/projects/${id}`, { method: 'DELETE' })}
+                        setHidden={(id, hidden) => putJson(`/api/projects/${id}`, { isHidden: hidden })}
+                        onDone={fetchProjects}
+                    />
+                )}
                 {loading ? (
                     <Loading label="Loading projects" rows={5} />
                 ) : filteredProjects.length === 0 ? (
@@ -310,9 +330,10 @@ export default function AdminProjects() {
                                     onDrop={(event) => handleDrop(event, index)}
                                     className={`adm-row grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center ${
                                         isDragging ? 'adm-prj-row-dragging' : ''
-                                    } ${isDragTarget ? 'adm-prj-row-over' : ''}`}
+                                    } ${isDragTarget ? 'adm-prj-row-over' : ''} ${project.isHidden ? 'adm-hidden-item' : ''}`}
                                 >
                                     <div className="row-span-2 inline-flex items-center gap-1.5 self-start sm:row-span-1">
+                                        <RowCheck selection={selection} id={project._id} label={project.name} />
                                         <button
                                             type="button"
                                             draggable={!isSavingOrder}
@@ -352,6 +373,7 @@ export default function AdminProjects() {
                                                             <FaCodeBranch aria-hidden="true" /> Synced
                                                         </Badge>
                                                     )}
+                                                    {project.isHidden && <Badge tone="warn">Hidden</Badge>}
                                                     {project.pinnedFields?.length > 0 && (
                                                         <Badge
                                                             title={`Pinned fields: ${project.pinnedFields.join(', ')}`}
@@ -388,7 +410,12 @@ export default function AdminProjects() {
                                             {stack.length > 3 && <Badge title="Additional technologies">+{stack.length - 3}</Badge>}
                                         </div>
                                     </div>
-                                    <div className="col-start-2 flex flex-wrap justify-end gap-1 sm:col-start-3 sm:flex-nowrap">
+                                    <div className="col-start-2 flex flex-wrap items-center justify-end gap-1 sm:col-start-3 sm:flex-nowrap">
+                                        <HiddenSwitch
+                                            hidden={!!project.isHidden}
+                                            label={project.name}
+                                            onChange={(hidden) => setProjectHidden(project, hidden)}
+                                        />
                                         {project.codeLink && (
                                             <a
                                                 href={project.codeLink}
