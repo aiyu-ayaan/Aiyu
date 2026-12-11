@@ -18,6 +18,8 @@ const FOCUS = 0.5;
 const BEHIND = 700;
 // The camera frames this far into a slab (share of its depth).
 const INTO = 0.3;
+// Depth fog by distance from the camera along the ribbon (px): full until `near`, down to `min` over `span`.
+const FOG = { near: 500, span: 3200, min: 0.18 };
 // The slab under the camera rises off the ground (deg) toward it.
 const RISE = 16;
 
@@ -44,13 +46,22 @@ function slabContent(chapter, data) {
     }
 }
 
+/** Index of the stop nearest `y`: where the camera settles after a wheel or a drag. */
+const nearest = (stops, y) => stops.reduce((best, stop, i) => (Math.abs(stop - y) < Math.abs(stops[best] - y) ? i : best), 0);
+
 const slabHeight = (content) => (content.film ? 760 : content.cards || content.rows ? 640 : 520);
 
 /** Blueprint rulers around one slab: Δx under it, its depth on the right, axes at its near corner. */
-function Rulers({ slab, w }) {
+function Rulers({ slab, w, label, accent }) {
     const ink = { borderColor: 'var(--text-muted)' };
     return (
-        <div aria-hidden="true" className="pointer-events-none absolute font-mono text-[15px]" style={{ left: 0, top: slab.y, width: w, height: slab.h, color: 'var(--text-muted)' }}>
+        <div aria-hidden="true" className="fly-rulers pointer-events-none absolute font-mono text-[15px]" style={{ left: 0, top: slab.y, width: w, height: slab.h, color: 'var(--text-muted)' }}>
+            {/* The chapter's name standing beside its slab, tied to the near corner by a leader. */}
+            <span className="absolute right-full mr-24 whitespace-nowrap text-right text-[34px] lowercase tracking-[0.06em]" style={{ top: 18, color: 'var(--text-secondary)' }}>
+                <span className="mr-4 inline-block h-3 w-3 rounded-full align-middle" style={{ backgroundColor: accent }} />
+                {label}
+            </span>
+            <div className="absolute w-20 border-t" style={{ ...ink, right: '100%', top: 40 }} />
             {/* Δx: the slab's width, ticked at both ends. */}
             <div className="absolute left-0 right-0 border-t" style={{ ...ink, top: slab.h + 46 }} />
             <div className="absolute left-0 h-6 border-l" style={{ ...ink, top: slab.h + 34 }} />
@@ -161,6 +172,8 @@ export default function Flythrough({ data, startId, onClose }) {
     const { slabs, length } = useMemo(() => layoutSlabs(contents.map(slabHeight), GAP), [contents]);
     // The ribbon runs away from the camera: later chapters lie further up the floor, so
     // the world places a slab at the mirror of its ribbon position.
+    // Where the camera rests for each slab, and the only range it may travel.
+    const stops = useMemo(() => slabs.map((slab) => slab.y + slab.h * INTO), [slabs]);
     const placed = useMemo(() => slabs.map((slab) => ({ y: length - slab.y - slab.h, h: slab.h })), [slabs, length]);
     const still = useMemo(() => motionDisabled(), []);
 
@@ -186,7 +199,7 @@ export default function Flythrough({ data, startId, onClose }) {
         () => {
             const state = camRef.current;
             const start = Math.max(0, chapters.findIndex((c) => c.id === startId));
-            state.cam = state.target = slabs[start] ? slabs[start].y + slabs[start].h * INTO : 0;
+            state.cam = state.target = stops[start] ?? 0;
             const lean = groundLean(CAMERA.pitch);
             if (still) {
                 state.lean = lean;
@@ -210,11 +223,16 @@ export default function Flythrough({ data, startId, onClose }) {
                     setFocus(idx);
                 }
                 const slabEls = world.querySelectorAll('.fly-slab');
+                const rulerEls = world.querySelectorAll('.fly-rulers');
                 slabEls.forEach((el, i) => {
                     const s = slabs[i];
                     const gone = s.y + s.h < state.cam - BEHIND;
+                    // Depth fog: slabs further down the ribbon fade toward the floor.
+                    const fog = gone ? 0 : clamp(1 - (Math.abs(stops[i] - state.cam) - FOG.near) / FOG.span, FOG.min, 1);
                     el.style.visibility = gone ? 'hidden' : 'visible';
+                    el.style.opacity = String(fog);
                     el.style.transform = i === idx && !gone ? `rotateX(${-RISE * (state.lean / lean)}deg)` : '';
+                    if (rulerEls[i]) rulerEls[i].style.opacity = String(fog);
                 });
 
                 // Wires from the overlay rail's lit dot to the focused slab's near corners.
@@ -222,6 +240,8 @@ export default function Flythrough({ data, startId, onClose }) {
                 const dot = railRef.current?.querySelector('[aria-current="location"] [data-dot]');
                 const slabEl = slabEls[idx];
                 if (!svg || !dot || !slabEl) return;
+                // Rays show only once the camera has settled on a slab; mid-flight they would swing across the screen.
+                svg.style.opacity = String(clamp(1 - Math.abs(state.cam - stops[idx]) / 240, 0, 1));
                 const d = dot.getBoundingClientRect();
                 const r = slabEl.getBoundingClientRect();
                 const from = { x: d.left + d.width / 2, y: d.top + d.height / 2 };
@@ -241,12 +261,11 @@ export default function Flythrough({ data, startId, onClose }) {
                 gsap.killTweensOf(state);
             };
         },
-        { scope: rootRef, dependencies: [slabs, length] }
+        { scope: rootRef, dependencies: [slabs, stops, length] }
     );
 
     const flyTo = (i) => {
-        const slab = slabs[clamp(i, 0, slabs.length - 1)];
-        camRef.current.target = slab.y + slab.h * INTO;
+        camRef.current.target = stops[clamp(i, 0, stops.length - 1)];
     };
 
     // Fold the plane back to the page, then hand control back with the chapter to land on.
@@ -266,12 +285,20 @@ export default function Flythrough({ data, startId, onClose }) {
     useEffect(() => {
         const root = rootRef.current;
         const state = camRef.current;
+        // The camera never leaves the ribbon: first slab to last.
         const nudge = (dy) => {
-            state.target = clamp(state.target + dy, -200, length - 200);
+            state.target = clamp(state.target + dy, stops[0], stops[stops.length - 1]);
+        };
+        // Once input stops, settle on the nearest slab so one always sits in frame.
+        let settle = 0;
+        const snap = () => {
+            state.target = stops[nearest(stops, state.target)];
         };
         const wheel = (e) => {
             e.preventDefault();
             nudge(e.deltaY * 2.2);
+            clearTimeout(settle);
+            settle = setTimeout(snap, 180);
         };
         let lastY = null;
         const down = (e) => {
@@ -287,6 +314,7 @@ export default function Flythrough({ data, startId, onClose }) {
             nudge(dy * 4);
         };
         const up = () => {
+            if (lastY !== null) snap();
             lastY = null;
         };
         root.addEventListener('wheel', wheel, { passive: false });
@@ -294,12 +322,13 @@ export default function Flythrough({ data, startId, onClose }) {
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
         return () => {
+            clearTimeout(settle);
             root.removeEventListener('wheel', wheel);
             root.removeEventListener('pointerdown', down);
             window.removeEventListener('pointermove', move);
             window.removeEventListener('pointerup', up);
         };
-    }, [length]);
+    }, [stops]);
 
     const onKeyDown = (e) => {
         const keys = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 };
@@ -362,7 +391,7 @@ export default function Flythrough({ data, startId, onClose }) {
                     </React.Fragment>
                 ))}
                 {placed.map((slab, i) => (
-                    <Rulers key={`r-${chapters[i].id}`} slab={slab} w={SLAB_W} />
+                    <Rulers key={`r-${chapters[i].id}`} slab={slab} w={SLAB_W} label={chapters[i].label} accent={chapters[i].accent} />
                 ))}
                 {placed.map((slab, i) => (
                     <Slab key={chapters[i].id} chapter={chapters[i]} content={contents[i]} slab={slab} index={i} focused={i === focus} still={still} onPick={pick} />
