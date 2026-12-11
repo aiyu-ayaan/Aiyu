@@ -247,6 +247,14 @@ pub async fn entity_by_identifier(db: &Db, table: &str, prefix: &str, base: &str
     let row = match found {
         Some(raw) => to_client_row(serde_json::from_str(&raw)?),
         None => {
+            // A hidden entry is gone, not renamed: no redirect to a look-alike slug.
+            let hidden: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT EXISTS(SELECT 1 FROM "{table}" WHERE (slug = $1 OR id = $1) AND "isHidden")"#)))
+                .bind(norm)
+                .fetch_one(db)
+                .await?;
+            if hidden {
+                return Ok(Lookup::NotFound);
+            }
             let slugless = client_rows(db, table, r#"WHERE slug = '' AND NOT "isHidden""#).await?;
             match slugless.into_iter().find(|r| entity_slug(r, prefix) == norm) {
                 Some(r) => r,

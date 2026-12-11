@@ -243,6 +243,10 @@ async fn hidden_entries_leave_the_public_lists_but_stay_in_the_admin() {
     let (_, admin) = send(&app, true, "GET", "/api/projects?all=true", None).await;
     assert_eq!(names(&admin).len(), 2);
 
+    // "hidden-2" would otherwise catch old "hidden" links as a rename.
+    insert(&app.state, "Project", project("hidden-2")).await;
+    let (status, _) = send(&app, false, "GET", "/projects/hidden", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = send(&app, false, "GET", "/api/projects/hidden", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, row) = send(&app, true, "GET", "/api/projects/hidden", None).await;
