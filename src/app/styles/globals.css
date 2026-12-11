@@ -1469,7 +1469,7 @@ html[data-perf="lite"] .boot2-ghost {
   background-color: var(--ws-accent, var(--accent-cyan));
 }
 
-/* Home section rail: straight hairline rays from the active chapter dot, two pulses
+/* Flythrough rail: straight hairline rays from the active chapter dot, two pulses
    running down each (wire.alpha .2, width .75, 4 s loop, as measured). */
 .section-rail-wires .rail-wire {
   fill: none;
@@ -1492,7 +1492,6 @@ html[data-perf="lite"] .boot2-ghost {
   stroke: currentColor;
   stroke-width: 1;
 }
-.section-rail-wires.is-still .rail-pulse { display: none; }
 @keyframes rail-pulse {
   to { stroke-dashoffset: 0; }
 }
