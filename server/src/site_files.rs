@@ -209,15 +209,15 @@ async fn content_routes(state: &AppState, base: &str) -> anyhow::Result<(Changed
                  AND (rtrim(b."canonicalUrl", '/') LIKE '%/blogs/' || o.slug OR rtrim(b."canonicalUrl", '/') LIKE '%/blog/' || o.slug))"#,
     )
     .await?;
-    let projects = rows(r#"SELECT id, COALESCE(slug, ''), name, "updatedAt" FROM "Project""#).await?;
-    let apps = rows(r#"SELECT id, COALESCE(slug, ''), name, "updatedAt" FROM "Deployment""#).await?;
+    let projects = rows(r#"SELECT id, COALESCE(slug, ''), name, "updatedAt" FROM "Project" WHERE NOT "isHidden""#).await?;
+    let apps = rows(r#"SELECT id, COALESCE(slug, ''), name, "updatedAt" FROM "Deployment" WHERE NOT "isHidden""#).await?;
     let latest = |r: &[Row]| r.iter().map(|r| r.3.0).max();
     let changed = Changed { blogs: latest(&blogs), projects: latest(&projects), apps: latest(&apps) };
 
     // A legal app pointing at a live deployment is that product's main page.
     let legal: Vec<(String, String, Option<String>, Stamp, bool)> = sqlx::query_as(
-        r#"SELECT a.id, a.slug, a."deploymentId", a."updatedAt", EXISTS (SELECT 1 FROM "Deployment" d WHERE d.id = a."deploymentId")
-           FROM "LegalApp" a"#,
+        r#"SELECT a.id, a.slug, a."deploymentId", a."updatedAt", EXISTS (SELECT 1 FROM "Deployment" d WHERE d.id = a."deploymentId" AND NOT d."isHidden")
+           FROM "LegalApp" a WHERE NOT a."isHidden""#,
     )
     .fetch_all(&state.db)
     .await?;

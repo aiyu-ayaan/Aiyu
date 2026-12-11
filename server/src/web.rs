@@ -326,7 +326,7 @@ fn link_list(heading: &str, items: &[Value], name_key: &str, base: &str) -> Stri
 pub async fn apps(State(state): State<AppState>, req: Request) -> Response {
     let web = web_or_next!(state, req);
     let req = req.into_parts().0;
-    let deployments = match pages::deployments(&state.db).await {
+    let deployments = match pages::deployments(&state.db, false).await {
         Ok(d) => d,
         Err(err) => return server_error(err),
     };
@@ -339,7 +339,7 @@ pub async fn apps(State(state): State<AppState>, req: Request) -> Response {
 pub async fn projects(State(state): State<AppState>, req: Request) -> Response {
     let web = web_or_next!(state, req);
     let req = req.into_parts().0;
-    let projects = match pages::projects(&state.db, true).await {
+    let projects = match pages::projects(&state.db, true, false).await {
         Ok(p) => p,
         Err(err) => return server_error(err),
     };
@@ -359,7 +359,7 @@ pub async fn projects(State(state): State<AppState>, req: Request) -> Response {
 pub async fn gallery(State(state): State<AppState>, req: Request) -> Response {
     let web = web_or_next!(state, req);
     let req = req.into_parts().0;
-    let images = match pages::client_rows(&state.db, "Gallery", pages::GALLERY_ORDER).await {
+    let images = match pages::client_rows(&state.db, "Gallery", pages::GALLERY_PUBLIC).await {
         Ok(i) => i,
         Err(err) => return server_error(err),
     };
@@ -821,7 +821,7 @@ pub async fn sitemap_page(State(state): State<AppState>, req: Request) -> Respon
         Err(err) => return server_error(err.into()),
     };
     let entry = |rows: Vec<Value>, prefix: &str| -> Vec<Value> { rows.iter().map(|r| json!({ "name": r["name"], "slug": pages::entity_slug(r, prefix) })).collect() };
-    let (projects, apps) = match (pages::projects(db, true).await, pages::deployments(db).await) {
+    let (projects, apps) = match (pages::projects(db, true, false).await, pages::deployments(db, false).await) {
         (Ok(p), Ok(a)) => (entry(p, "project"), entry(a, "app")),
         (Err(err), _) | (_, Err(err)) => return server_error(err),
     };
@@ -852,7 +852,7 @@ pub async fn home(State(state): State<AppState>, req: Request) -> Response {
     let web = web_or_next!(state, req);
     let req = req.into_parts().0;
     let db = &state.db;
-    let (projects, blogs) = match (pages::projects(db, true).await, pages::recent_blogs(db).await) {
+    let (projects, blogs) = match (pages::projects(db, true, false).await, pages::recent_blogs(db).await) {
         (Ok(p), Ok(b)) => (p, b),
         (Err(err), _) | (_, Err(err)) => return server_error(err),
     };

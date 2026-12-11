@@ -221,12 +221,12 @@ fn locale_date(v: &Value) -> Option<String> {
 
 /// `GET /api/desktop/widgets`: the mixed feed of the /desktop widgets.
 pub async fn desktop_widgets(State(state): State<AppState>) -> Response {
-    let gallery_rest = format!("{} LIMIT 10", crate::pages::GALLERY_ORDER);
+    let gallery_rest = format!("{} LIMIT 10", crate::pages::GALLERY_PUBLIC);
     let (blogs, gallery, projects, deployments) = tokio::join!(
         rows_or_empty(&state, "Blog", r#"WHERE published = true ORDER BY "createdAt" DESC LIMIT 10"#),
         rows_or_empty(&state, "Gallery", &gallery_rest),
-        rows_or_empty(&state, "Project", r#"ORDER BY "displayOrder" ASC LIMIT 10"#),
-        rows_or_empty(&state, "Deployment", r#"ORDER BY "displayOrder" ASC LIMIT 10"#),
+        rows_or_empty(&state, "Project", r#"WHERE NOT "isHidden" ORDER BY "displayOrder" ASC LIMIT 10"#),
+        rows_or_empty(&state, "Deployment", r#"WHERE NOT "isHidden" ORDER BY "displayOrder" ASC LIMIT 10"#),
     );
     let id_of = |r: &Value| js_string(or(&r["_id"], &r["id"]));
     let slug_or_id = |r: &Value| js_string(or(&r["slug"], &r["_id"]));
@@ -515,14 +515,14 @@ async fn search(state: &AppState, query: &str) -> anyhow::Result<Vec<Value>> {
         WHERE "BlogSearch" MATCH $1 AND b.published
         ORDER BY bm25("BlogSearch", 0.0, 10.0, 4.0, 1.0), b."createdAt" DESC LIMIT 12"#;
     let project_sql = r#"SELECT json_object('id', id, 'name', name, 'slug', slug, 'description', description, 'year', year) FROM "Project"
-        WHERE name LIKE $1 ESCAPE '\' OR description LIKE $1 ESCAPE '\'
-           OR (SELECT group_concat(value, ' ') FROM json_each("techStack")) LIKE $1 ESCAPE '\'
+        WHERE NOT "isHidden" AND (name LIKE $1 ESCAPE '\' OR description LIKE $1 ESCAPE '\'
+           OR (SELECT group_concat(value, ' ') FROM json_each("techStack")) LIKE $1 ESCAPE '\')
         ORDER BY "displayOrder" ASC, year DESC LIMIT 12"#;
     let deployment_sql = r#"SELECT json_object('id', id, 'name', name, 'slug', slug, 'description', description,
             'hostingProvider', "hostingProvider", 'environment', environment) FROM "Deployment"
-        WHERE name LIKE $1 ESCAPE '\' OR description LIKE $1 ESCAPE '\'
+        WHERE NOT "isHidden" AND (name LIKE $1 ESCAPE '\' OR description LIKE $1 ESCAPE '\'
            OR (SELECT group_concat(value, ' ') FROM json_each("techStack")) LIKE $1 ESCAPE '\'
-           OR "hostingProvider" LIKE $1 ESCAPE '\' OR "appType" LIKE $1 ESCAPE '\' OR environment LIKE $1 ESCAPE '\'
+           OR "hostingProvider" LIKE $1 ESCAPE '\' OR "appType" LIKE $1 ESCAPE '\' OR environment LIKE $1 ESCAPE '\')
         ORDER BY "displayOrder" ASC, "updatedAt" DESC LIMIT 10"#;
     let fetch = |sql: &'static str, bind: String| {
         let db = state.db.clone();

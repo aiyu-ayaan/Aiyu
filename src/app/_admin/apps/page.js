@@ -51,7 +51,7 @@ export default function AdminApps() {
 
     const fetchApps = async () => {
         try {
-            const response = await fetch('/api/deployments');
+            const response = await fetch('/api/deployments?all=true');
             const data = await response.json();
             setDeployments(Array.isArray(data) ? data : []);
         } catch (error) {

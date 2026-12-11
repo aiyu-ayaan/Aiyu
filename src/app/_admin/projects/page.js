@@ -48,7 +48,7 @@ export default function AdminProjects() {
 
     const fetchProjects = async () => {
         try {
-            const res = await fetch('/api/projects');
+            const res = await fetch('/api/projects?all=true');
             const data = await res.json();
             setProjects(Array.isArray(data) ? data : []);
         } catch (error) {

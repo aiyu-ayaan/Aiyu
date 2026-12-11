@@ -192,14 +192,14 @@ const PROJECT_CREATE_FIELDS: &[&str] = &[
 ];
 const PROJECT_UPDATE_FIELDS: &[&str] = &[
     "name", "slug", "techStack", "year", "status", "projectType", "description", "codeLink",
-    "blogLink", "image", "displayOrder", "readme", "pinnedFields",
+    "blogLink", "image", "displayOrder", "readme", "pinnedFields", "isHidden",
 ];
 const DEPLOYMENT_FIELDS: &[&str] = &[
     "name", "slug", "techStack", "status", "appType", "environment", "hostingProvider",
-    "description", "hostedUrl", "blogLink", "image", "displayOrder", "projectId", "platforms",
+    "description", "hostedUrl", "blogLink", "image", "displayOrder", "projectId", "platforms", "isHidden",
 ];
 const LEGAL_APP_FIELDS: &[&str] = &[
-    "name", "slug", "packageName", "description", "contactEmail", "deploymentId",
+    "name", "slug", "packageName", "description", "contactEmail", "deploymentId", "isHidden",
 ];
 const LEGAL_DOC_FIELDS: &[&str] = &[
     "kind", "title", "slug", "format", "content", "seoDescription", "effectiveDate", "published",

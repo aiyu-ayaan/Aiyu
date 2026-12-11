@@ -26,7 +26,7 @@ export default function LegalAppForm({ initialData = null, onSaved, defaultDeplo
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
-        fetch('/api/deployments')
+        fetch('/api/deployments?all=true')
             .then((r) => (r.ok ? r.json() : []))
             .then((rows) => setDeployments(Array.isArray(rows) ? rows : []))
             .catch(() => setDeployments([]));

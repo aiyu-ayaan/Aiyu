@@ -24,6 +24,7 @@ const MIGRATIONS: &[&'static str] = &[
     include_str!("../migrations/0004_agent_token_permissions.sql"),
     include_str!("../migrations/0005_agent_token_claims.sql"),
     include_str!("../migrations/0006_deployment_platforms.sql"),
+    include_str!("../migrations/0007_hidden_content.sql"),
 ];
 
 /// The pool connects lazily, so this never blocks or fails on a missing file (unless `create` is set, nothing is
@@ -131,16 +132,16 @@ pub const TABLES: &[(&str, &[(&str, Col)])] = &[
     ("ContactMessage", &[("id", Text), ("name", Text), ("email", Text), ("message", Text), ("read", Bool), ("createdAt", Time)]),
     ("Cron", &[("id", Text), ("name", Text), ("type", Text), ("schedule", Text), ("enabled", Bool), ("action", Text), ("webhookUrl", Text), ("webhookUrlType", Text), ("webhookMethod", Text), ("webhookHeaders", Json), ("webhookHeadersType", Text), ("webhookBody", Text), ("webhookBodyType", Text), ("webhookEnv", Json), ("lastRun", Time), ("lastRunStatus", Text), ("lastRunLog", Text), ("nextRun", Time), ("notificationEnabled", Bool), ("notificationOn", Text), ("retryEnabled", Bool), ("retryType", Text), ("retryCount", Int), ("retryDelay", Int), ("createdAt", Time), ("updatedAt", Time)]),
     ("CronEnv", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),
-    ("Deployment", &[("id", Text), ("name", Text), ("slug", Text), ("techStack", List), ("status", Text), ("appType", Text), ("environment", Text), ("hostingProvider", Text), ("description", Text), ("hostedUrl", Text), ("blogLink", Text), ("image", Text), ("displayOrder", Int), ("createdAt", Time), ("updatedAt", Time), ("projectId", Text), ("platforms", Json)]),
-    ("Gallery", &[("id", Text), ("src", Text), ("thumbnail", Text), ("description", Text), ("width", Int), ("height", Int), ("isPinned", Bool), ("order", Int), ("createdAt", Time)]),
+    ("Deployment", &[("id", Text), ("name", Text), ("slug", Text), ("techStack", List), ("status", Text), ("appType", Text), ("environment", Text), ("hostingProvider", Text), ("description", Text), ("hostedUrl", Text), ("blogLink", Text), ("image", Text), ("displayOrder", Int), ("createdAt", Time), ("updatedAt", Time), ("projectId", Text), ("platforms", Json), ("isHidden", Bool)]),
+    ("Gallery", &[("id", Text), ("src", Text), ("thumbnail", Text), ("description", Text), ("width", Int), ("height", Int), ("isPinned", Bool), ("order", Int), ("createdAt", Time), ("isHidden", Bool)]),
     ("GitHub", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),
     ("Header", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),
     ("Home", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),
     ("IndexingLog", &[("id", Text), ("url", Text), ("type", Text), ("status", Text), ("response", Text), ("createdAt", Time)]),
-    ("LegalApp", &[("id", Text), ("name", Text), ("slug", Text), ("packageName", Text), ("description", Text), ("contactEmail", Text), ("deploymentId", Text), ("createdAt", Time), ("updatedAt", Time)]),
+    ("LegalApp", &[("id", Text), ("name", Text), ("slug", Text), ("packageName", Text), ("description", Text), ("contactEmail", Text), ("deploymentId", Text), ("createdAt", Time), ("updatedAt", Time), ("isHidden", Bool)]),
     ("McpConfig", &[("id", Text), ("data", Json), ("mcpTokenHash", Text), ("mcpTokenLast4", Text), ("mcpTokenUpdatedAt", Time), ("createdAt", Time), ("updatedAt", Time)]),
     ("NotificationConfig", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),
-    ("Project", &[("id", Text), ("name", Text), ("slug", Text), ("techStack", List), ("year", Text), ("status", Text), ("projectType", Text), ("description", Text), ("codeLink", Text), ("blogLink", Text), ("image", Text), ("displayOrder", Int), ("source", Text), ("repoFullName", Text), ("repoData", Json), ("readme", Text), ("readmeFetchedAt", Time), ("syncedAt", Time), ("pinnedFields", List), ("createdAt", Time), ("updatedAt", Time)]),
+    ("Project", &[("id", Text), ("name", Text), ("slug", Text), ("techStack", List), ("year", Text), ("status", Text), ("projectType", Text), ("description", Text), ("codeLink", Text), ("blogLink", Text), ("image", Text), ("displayOrder", Int), ("source", Text), ("repoFullName", Text), ("repoData", Json), ("readme", Text), ("readmeFetchedAt", Time), ("syncedAt", Time), ("pinnedFields", List), ("createdAt", Time), ("updatedAt", Time), ("isHidden", Bool)]),
     ("ResumeStudio", &[("id", Text), ("data", Json), ("createdAt", Time), ("updatedAt", Time)]),
     ("SeoConfig", &[("id", Text), ("data", Json), ("encryptedGoogleServiceAccount", Text), ("createdAt", Time), ("updatedAt", Time)]),
     ("Session", &[("id", Text), ("jti", Text), ("label", Text), ("ipAddress", Text), ("userAgent", Text), ("lastSeenAt", Time), ("revokedAt", Time), ("expiresAt", Time), ("createdAt", Time)]),

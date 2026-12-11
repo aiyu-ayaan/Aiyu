@@ -86,7 +86,7 @@ export default function GalleryManager() {
 
     const fetchImages = async () => {
         try {
-            const res = await fetch('/api/gallery');
+            const res = await fetch('/api/gallery?all=true');
             const data = await res.json();
             if (data.success) {
                 setImages(data.data);

@@ -221,3 +221,38 @@ async fn linking_the_same_repository_again_changes_nothing() {
     assert_eq!(body["data"]["repoFullName"], "Me/Repo");
     assert!(body["data"]["pinnedFields"].as_array().is_none_or(Vec::is_empty), "{body}");
 }
+
+#[tokio::test]
+async fn hidden_entries_leave_the_public_lists_but_stay_in_the_admin() {
+    let app = test_app().await;
+    insert(&app.state, "Project", project("shown")).await;
+    insert(&app.state, "Project", project("hidden")).await;
+    insert(&app.state, "Gallery", json!({ "id": "g1", "src": "/a.webp", "description": "a", "width": 1, "height": 1 })).await;
+
+    let (status, _) = send(&app, true, "PUT", "/api/projects/hidden", Some(json!({ "isHidden": true }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, row) = send(&app, true, "PUT", "/api/gallery", Some(json!({ "id": "g1", "update": { "isHidden": true } }))).await;
+    assert_eq!(row["data"]["isHidden"], true);
+
+    let names = |v: &Value| v.as_array().unwrap().iter().map(|p| p["_id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let (_, public) = send(&app, false, "GET", "/api/projects", None).await;
+    assert_eq!(names(&public), ["shown"]);
+    // `all=true` only counts for a signed-in admin.
+    let (_, sneaky) = send(&app, false, "GET", "/api/projects?all=true", None).await;
+    assert_eq!(names(&sneaky), ["shown"]);
+    let (_, admin) = send(&app, true, "GET", "/api/projects?all=true", None).await;
+    assert_eq!(names(&admin).len(), 2);
+
+    let (status, _) = send(&app, false, "GET", "/api/projects/hidden", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, row) = send(&app, true, "GET", "/api/projects/hidden", None).await;
+    assert_eq!((status, row["name"].as_str()), (StatusCode::OK, Some("hidden")));
+    // Editing other fields leaves the flag alone.
+    let (_, row) = send(&app, true, "PUT", "/api/projects/hidden", Some(json!({ "name": "renamed" }))).await;
+    assert_eq!(row["isHidden"], true);
+
+    let (_, public) = send(&app, false, "GET", "/api/gallery", None).await;
+    assert_eq!(public["data"].as_array().unwrap().len(), 0);
+    let (_, admin) = send(&app, true, "GET", "/api/gallery?all=true", None).await;
+    assert_eq!(admin["data"].as_array().unwrap().len(), 1);
+}

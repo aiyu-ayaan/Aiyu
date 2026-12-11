@@ -23,7 +23,7 @@ pub fn candidate(slug: &str) -> Option<String> {
 
 /// `getPublicLegalApp`: the app with only its published documents.
 pub async fn public_app(db: &Db, slug: &str) -> anyhow::Result<Option<Value>> {
-    let sql = format!(r#"SELECT {} FROM "LegalApp" WHERE slug = $1"#, row_json("LegalApp"));
+    let sql = format!(r#"SELECT {} FROM "LegalApp" WHERE slug = $1 AND NOT "isHidden""#, row_json("LegalApp"));
     let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(slug).fetch_optional(db).await?;
     let Some(raw) = row else { return Ok(None) };
     let mut app = to_client_row(serde_json::from_str(&raw)?);
@@ -45,7 +45,7 @@ pub async fn public_app(db: &Db, slug: &str) -> anyhow::Result<Option<Value>> {
 /// `getLegalAppShowcase`: `{ app, project }` cards for the linked /apps entry and its project.
 pub async fn showcase(db: &Db, app: &Value) -> anyhow::Result<Value> {
     let Some(dep_id) = app["deploymentId"].as_str().filter(|d| !d.is_empty()) else { return Ok(json!({ "app": null, "project": null })) };
-    let Some(d) = by_id(db, "Deployment", dep_id).await? else {
+    let Some(d) = by_id(db, "Deployment", dep_id).await?.filter(|d| d["isHidden"] != true) else {
         return Ok(json!({ "app": null, "project": null }));
     };
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
@@ -55,7 +55,7 @@ pub async fn showcase(db: &Db, app: &Value) -> anyhow::Result<Value> {
         "externalUrl": s(&d, "hostedUrl"), "href": format!("/apps/{}", entity_slug(&d, "app")),
     });
     let project = match d["projectId"].as_str().filter(|p| !p.is_empty()) {
-        Some(pid) => by_id(db, "Project", pid).await?,
+        Some(pid) => by_id(db, "Project", pid).await?.filter(|p| p["isHidden"] != true),
         None => None,
     };
     let project = project.map(|p| {

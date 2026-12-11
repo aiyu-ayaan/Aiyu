@@ -99,8 +99,8 @@ export default function StudioSidePanel({
         (async () => {
             try {
                 const [projectsRes, deploymentsRes, aboutRes] = await Promise.all([
-                    fetch('/api/projects').then((r) => r.json()).catch(() => []),
-                    fetch('/api/deployments').then((r) => r.json()).catch(() => []),
+                    fetch('/api/projects?all=true').then((r) => r.json()).catch(() => []),
+                    fetch('/api/deployments?all=true').then((r) => r.json()).catch(() => []),
                     fetch('/api/about').then((r) => r.json()).catch(() => null),
                 ]);
                 if (cancelled) return;

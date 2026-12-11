@@ -63,7 +63,7 @@ export default function RepoSyncPanel({ username, hiddenRepos = [] }) {
         try {
             const [repoRes, projectRes] = await Promise.all([
                 fetch("/api/github/config?mode=repos"),
-                fetch("/api/projects"),
+                fetch("/api/projects?all=true"),
             ]);
             const repoJson = await repoRes.json();
             const projectJson = await projectRes.json();

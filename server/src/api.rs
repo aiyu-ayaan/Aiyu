@@ -194,9 +194,16 @@ pub(crate) fn truthy(v: &Value) -> bool {
     }
 }
 
-/// `GET /api/projects`
-pub async fn projects(State(state): State<AppState>) -> Response {
-    match pages::projects(&state.db, false).await {
+/// `?all=true` from a signed-in admin: the list with hidden entries, never cached.
+async fn admin_list(state: &AppState, q: &Option<String>, headers: &axum::http::HeaderMap) -> bool {
+    query_map(q).get("all").map(String::as_str) == Some("true") && signed_in(state, headers).await
+}
+
+/// `GET /api/projects` (`?all=true`: the admin list, hidden projects included)
+pub async fn projects(State(state): State<AppState>, RawQuery(q): RawQuery, headers: axum::http::HeaderMap) -> Response {
+    let admin = admin_list(&state, &q, &headers).await;
+    match pages::projects(&state.db, false, admin).await {
+        Ok(rows) if admin => no_store(Json(Value::Array(rows)).into_response()),
         Ok(rows) => public_json(Value::Array(rows), PUBLIC_MEDIUM, "db:projects"),
         Err(err) => {
             log_error("/api/projects", &err);
@@ -205,9 +212,11 @@ pub async fn projects(State(state): State<AppState>) -> Response {
     }
 }
 
-/// `GET /api/deployments`
-pub async fn deployments(State(state): State<AppState>) -> Response {
-    match pages::deployments(&state.db).await {
+/// `GET /api/deployments` (`?all=true`: the admin list, hidden apps included)
+pub async fn deployments(State(state): State<AppState>, RawQuery(q): RawQuery, headers: axum::http::HeaderMap) -> Response {
+    let admin = admin_list(&state, &q, &headers).await;
+    match pages::deployments(&state.db, admin).await {
+        Ok(rows) if admin => no_store(Json(Value::Array(rows)).into_response()),
         Ok(rows) => public_json(Value::Array(rows), PUBLIC_MEDIUM, "db:deployments"),
         Err(err) => {
             log_error("/api/deployments", &err);
@@ -226,9 +235,13 @@ async fn row_by_id(state: &AppState, table: &str, id: &str) -> anyhow::Result<Op
     })
 }
 
-/// `GET /api/projects/{id}` and `GET /api/deployments/{id}` (by id only, like Next).
-async fn item(state: &AppState, table: &str, id: &str, missing: &str, failed: &str) -> Response {
+/// `GET /api/projects/{id}` and `GET /api/deployments/{id}` (by id only, like Next). A hidden entry is only served,
+/// uncached, to a signed-in admin.
+async fn item(state: &AppState, headers: &axum::http::HeaderMap, table: &str, id: &str, missing: &str, failed: &str) -> Response {
     match row_by_id(state, table, id).await {
+        Ok(Some(v)) if truthy(&v["isHidden"]) => {
+            if signed_in(state, headers).await { no_store(Json(v).into_response()) } else { error(StatusCode::NOT_FOUND, missing) }
+        }
         Ok(Some(v)) => {
             let mut res = public_json(v, PUBLIC_MEDIUM, "db:item");
             // Next's key carries the id (`db:projects:item:<id>`); it is debug-only, keep it informative.
@@ -245,12 +258,12 @@ async fn item(state: &AppState, table: &str, id: &str, missing: &str, failed: &s
     }
 }
 
-pub async fn project(State(state): State<AppState>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
-    item(&state, "Project", &id, "Project not found", "Failed to fetch project").await
+pub async fn project(State(state): State<AppState>, headers: axum::http::HeaderMap, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    item(&state, &headers, "Project", &id, "Project not found", "Failed to fetch project").await
 }
 
-pub async fn deployment(State(state): State<AppState>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
-    item(&state, "Deployment", &id, "Deployment not found", "Failed to fetch deployment").await
+pub async fn deployment(State(state): State<AppState>, headers: axum::http::HeaderMap, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    item(&state, &headers, "Deployment", &id, "Deployment not found", "Failed to fetch deployment").await
 }
 
 pub(crate) fn medium(value: Value) -> Response {
@@ -264,7 +277,7 @@ pub(crate) fn medium(value: Value) -> Response {
 /// `GET /api/projects/{id}/links`: the apps built from the project and their legal pages.
 pub async fn project_links(State(state): State<AppState>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
     let result: anyhow::Result<Response> = async {
-        let Some(_) = row_by_id(&state, "Project", &id).await? else { return Ok(error(StatusCode::NOT_FOUND, "Project not found")) };
+        let Some(_) = row_by_id(&state, "Project", &id).await?.filter(|p| !truthy(&p["isHidden"])) else { return Ok(error(StatusCode::NOT_FOUND, "Project not found")) };
         let apps = pages::app_links_for_project(&state.db, &id).await?;
         let mut legal: Vec<Value> = vec![];
         for app in &apps {
@@ -287,7 +300,7 @@ pub async fn project_links(State(state): State<AppState>, axum::extract::Path(id
 /// `GET /api/deployments/{id}/links`: product page, source project and legal pages of an app.
 pub async fn deployment_links(State(state): State<AppState>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
     let result: anyhow::Result<Response> = async {
-        let Some(d) = row_by_id(&state, "Deployment", &id).await? else { return Ok(error(StatusCode::NOT_FOUND, "Deployment not found")) };
+        let Some(d) = row_by_id(&state, "Deployment", &id).await?.filter(|d| !truthy(&d["isHidden"])) else { return Ok(error(StatusCode::NOT_FOUND, "Deployment not found")) };
         let product = pages::product_path(&state.db, &id).await;
         let project = pages::project_link_for_deployment(&state.db, d["projectId"].as_str()).await;
         let legal = pages::legal_links_for_deployment(&state.db, &id).await;
@@ -300,13 +313,16 @@ pub async fn deployment_links(State(state): State<AppState>, axum::extract::Path
     })
 }
 
-/// `GET /api/gallery`: 60 requests a minute per client IP.
-pub async fn gallery(State(state): State<AppState>, req: axum::extract::Request) -> Response {
-    let ip = crate::limit::client_ip(&state, &req.into_parts().0);
+/// `GET /api/gallery`: 60 requests a minute per client IP. `?all=true`: the admin list, hidden photos included.
+pub async fn gallery(State(state): State<AppState>, RawQuery(q): RawQuery, req: axum::extract::Request) -> Response {
+    let parts = req.into_parts().0;
+    let ip = crate::limit::client_ip(&state, &parts);
     if !crate::limit::check(&format!("gallery:{ip}"), 60, std::time::Duration::from_secs(60)) {
         return json_status(StatusCode::TOO_MANY_REQUESTS, json!({ "success": false, "error": "Rate limit exceeded" }));
     }
-    match pages::client_rows(&state.db, "Gallery", pages::GALLERY_ORDER).await {
+    let admin = admin_list(&state, &q, &parts.headers).await;
+    match pages::client_rows(&state.db, "Gallery", if admin { pages::GALLERY_ORDER } else { pages::GALLERY_PUBLIC }).await {
+        Ok(rows) if admin => no_store(Json(json!({ "success": true, "data": rows })).into_response()),
         Ok(rows) => public_json(json!({ "success": true, "data": rows }), PUBLIC_MEDIUM, "db:gallery"),
         Err(err) => json_status(StatusCode::BAD_REQUEST, json!({ "success": false, "error": err.to_string() })),
     }
