@@ -1,5 +1,33 @@
 # Changelog
 
+## [7.0.4](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.3...v7.0.4) (2026-12-11)
+
+### Features
+
+* Network chapter as a HyperFrames hub scene
+* Notes as scroll-scrubbed HyperFrames scenes
+* Projects as scroll-scrubbed HyperFrames scenes
+* Bulk actions on blogs and gallery
+* Bulk select, delete and hide on projects, apps and legal
+* Shared bulk selection bar for admin lists
+* Let projects, apps, photos and legal apps be hidden
+
+### Bug Fixes
+
+* Release admin bulk actions, hidden content and home story scenes
+* Draw the film's wires for the frame it is shown in
+* Readable scene handoffs and phone layout for the new films
+* No blog traces left in the hero film or scene rail
+* Hide notes when the header hides blogs or there are none
+* A hidden project or app page answers 404
+* Show new uploads after pinned photos
+
+### Other Changes
+
+* Merge: admin bulk actions, hidden content and home story scenes
+* Drop the stack, about and focus-areas chapters
+* Align list actions and rework gallery cards
+
 ## [7.0.3](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.2...v7.0.3) (2026-12-10)
 
 ### Features
