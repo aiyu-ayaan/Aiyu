@@ -52,7 +52,7 @@ function anchorsIn(section, vh, minX) {
  * chapter; the cube button opens the 3D flythrough. Desktop with a fine
  * pointer only. Reduced motion keeps the wires but drops their pulses.
  */
-export default function SectionRail({ onFly = null }) {
+export default function SectionRail({ onFly }) {
     const railRef = useRef(null);
     const svgRef = useRef(null);
     const [present, setPresent] = useState([]);
@@ -181,7 +181,7 @@ export default function SectionRail({ onFly = null }) {
                 {onFly && (
                     <button
                         type="button"
-                        onClick={onFly}
+                        onClick={() => onFly(present[active]?.id ?? present[0].id)}
                         className="mt-4 flex items-center gap-2 rounded-full border px-2.5 py-1 transition-colors duration-200 hover:text-[var(--text-primary)]"
                         style={{ borderColor: 'var(--hairline)', color: 'var(--text-secondary)' }}
                     >

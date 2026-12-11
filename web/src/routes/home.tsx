@@ -2,13 +2,14 @@
 import V2Hero from '@/app/components/landing/v2/V2Hero';
 import V2LifeStory from '@/app/components/landing/v2/V2LifeStory';
 import StoryPlayer from '@/app/components/landing/v2/StoryPlayer';
-import type { ComponentType } from 'react';
+import { lazy, Suspense, useState, type ComponentType } from 'react';
 import V2SnapshotJs from '@/app/components/landing/v2/V2Snapshot';
 import V2MissionControl from '@/app/components/landing/v2/V2MissionControl';
 import V2LazySections from '@/app/components/landing/v2/V2LazySections';
 import V2ScrollProgress from '@/app/components/landing/v2/V2ScrollProgress';
 import SceneHud from '@/app/components/landing/v2/SceneHud';
 import SectionRail from '@/app/components/landing/v2/SectionRail';
+import { HOME_CHAPTERS } from '@/app/components/landing/v2/homeChapters';
 import { navShows } from '@/app/components/landing/v2/V2Header';
 import ViewportLazySection from '@/app/components/shared/ViewportLazySection';
 import { usePageData } from '../pageData';
@@ -16,6 +17,22 @@ import { NotFound } from '../NotFound';
 import { Pending } from './site';
 
 // JS component with default-[] props: TypeScript infers never[].
+// Loaded on first open: most visits never fly through.
+const Flythrough = lazy(() => import('@/app/components/landing/v2/Flythrough'));
+
+type Chapter = (typeof HOME_CHAPTERS)[number];
+
+// Land on a chapter after the flythrough closes, at once: Lenis has just been restarted.
+function jumpTo(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const top = el.getBoundingClientRect().top + window.scrollY;
+  const lenis = (window as { __lenis?: { scrollTo: (y: number, o: object) => void } }).__lenis;
+  // force: Lenis drops scrollTo while stopped, and it restarts in the same frame.
+  if (lenis) lenis.scrollTo(top, { immediate: true, force: true });
+  else window.scrollTo(0, top);
+}
+
 const V2Snapshot = V2SnapshotJs as ComponentType<{ stats: unknown[]; recentProjectNames: unknown[]; recentBlogTitles: unknown[]; showBlogs: boolean }>;
 
 type Named = { name?: string; title?: string; createdAt?: string; date?: string };
@@ -24,6 +41,7 @@ type Data = { home: Home; about: { skills?: unknown[]; experiences?: unknown[] }
 
 export default function HomePage() {
   const { page, shell, status, loading } = usePageData<Data>();
+  const [fly, setFly] = useState<{ startId: string; chapters: Chapter[] } | null>(null);
   if (loading) return <Pending />;
   if (status === 404 || !page) return <NotFound />;
   const { home, about, config } = page;
@@ -47,7 +65,19 @@ export default function HomePage() {
     <div className="relative overflow-x-clip">
       <V2ScrollProgress />
       <SceneHud />
-      <SectionRail />
+      <SectionRail onFly={(startId: string) => setFly({ startId, chapters: HOME_CHAPTERS.filter((c) => document.getElementById(c.id)) })} />
+      {fly && (
+        <Suspense fallback={null}>
+          <Flythrough
+            data={{ chapters: fly.chapters, stats, projects, blogs, config }}
+            startId={fly.startId}
+            onClose={(id: string | null) => {
+              setFly(null);
+              if (id) requestAnimationFrame(() => jumpTo(id));
+            }}
+          />
+        </Suspense>
+      )}
       <V2Hero data={home} counts={{ projects: projects.length, skills: skills.length, blogs: blogs.length }} />
       <V2LifeStory name={home?.name || 'Ayaan'} />
       <StoryPlayer skipTo="v2-snapshot" />
