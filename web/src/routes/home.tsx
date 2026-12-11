@@ -9,7 +9,7 @@ import V2LazySections from '@/app/components/landing/v2/V2LazySections';
 import V2ScrollProgress from '@/app/components/landing/v2/V2ScrollProgress';
 import SceneHud from '@/app/components/landing/v2/SceneHud';
 import SectionRail from '@/app/components/landing/v2/SectionRail';
-import { HOME_CHAPTERS } from '@/app/components/landing/v2/homeChapters';
+import { HOME_CHAPTERS, chapterTop } from '@/app/components/landing/v2/homeChapters';
 import { navShows } from '@/app/components/landing/v2/V2Header';
 import ViewportLazySection from '@/app/components/shared/ViewportLazySection';
 import { usePageData } from '../pageData';
@@ -24,9 +24,8 @@ type Chapter = (typeof HOME_CHAPTERS)[number];
 
 // Land on a chapter after the flythrough closes, at once: Lenis has just been restarted.
 function jumpTo(id: string) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const top = el.getBoundingClientRect().top + window.scrollY;
+  const top = chapterTop(id);
+  if (top === null) return;
   const lenis = (window as { __lenis?: { scrollTo: (y: number, o: object) => void } }).__lenis;
   // force: Lenis drops scrollTo while stopped, and it restarts in the same frame.
   if (lenis) lenis.scrollTo(top, { immediate: true, force: true });

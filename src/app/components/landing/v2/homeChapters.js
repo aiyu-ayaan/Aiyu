@@ -12,3 +12,16 @@ export const HOME_CHAPTERS = [
     { id: 'v2-network', label: 'network', accent: 'var(--accent-orange)' },
     { id: 'v2-continue', label: 'continue', accent: 'var(--accent-pink)' },
 ];
+
+/**
+ * Page y to land on for a chapter. A story chapter still shows the previous
+ * film through its first 40% of a viewport (StoryChapter's HANDOFF), so it
+ * lands past that; the others land just under the fixed header.
+ */
+export function chapterTop(id) {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    const story = HOME_CHAPTERS.find((c) => c.id === id)?.story;
+    return story ? top + 0.4 * window.innerHeight : top - 64;
+}

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Box } from 'lucide-react';
-import { HOME_CHAPTERS } from './homeChapters';
+import { HOME_CHAPTERS, chapterTop } from './homeChapters';
 import { activeIndex, wirePath } from './flythroughMath';
 import { motionDisabled, smoothScrollTo } from './motion';
 
@@ -137,8 +137,8 @@ export default function SectionRail({ onFly }) {
     const accent = present[active]?.accent || 'var(--accent-cyan)';
 
     const jump = (id) => {
-        const el = document.getElementById(id);
-        if (el) smoothScrollTo(el.getBoundingClientRect().top + window.scrollY - 64);
+        const top = chapterTop(id);
+        if (top !== null) smoothScrollTo(top);
     };
 
     return (

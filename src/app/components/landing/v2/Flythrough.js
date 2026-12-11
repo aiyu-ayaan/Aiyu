@@ -72,7 +72,7 @@ function Rulers({ slab, w }) {
 }
 
 /** One chapter lying on the ground: the summary card, in the site's own card style. */
-function Slab({ chapter, content, slab, index, focused, onPick }) {
+function Slab({ chapter, content, slab, index, focused, still, onPick }) {
     return (
         <button
             type="button"
@@ -124,10 +124,11 @@ function Slab({ chapter, content, slab, index, focused, onPick }) {
                     </span>
                 )}
             </span>
-            {/* The film plays only on the slab under the camera: one live player at a time. */}
+            {/* The film plays only on the slab under the camera: one live player at a time. Reduced
+                motion and lite devices get the chapter copy instead, as on the page. */}
             {content.film && (
                 <span className="absolute inset-x-10 bottom-10 block h-[300px] overflow-hidden rounded-2xl border [container-type:size]" style={{ borderColor: 'var(--hairline)', backgroundColor: 'var(--bg-primary)' }}>
-                    {focused && <HyperFramesStage name={content.film} autoplay className="absolute inset-0" />}
+                    {focused && !still && <HyperFramesStage name={content.film} autoplay className="absolute inset-0" />}
                 </span>
             )}
         </button>
@@ -364,7 +365,7 @@ export default function Flythrough({ data, startId, onClose }) {
                     <Rulers key={`r-${chapters[i].id}`} slab={slab} w={SLAB_W} />
                 ))}
                 {placed.map((slab, i) => (
-                    <Slab key={chapters[i].id} chapter={chapters[i]} content={contents[i]} slab={slab} index={i} focused={i === focus} onPick={pick} />
+                    <Slab key={chapters[i].id} chapter={chapters[i]} content={contents[i]} slab={slab} index={i} focused={i === focus} still={still} onPick={pick} />
                 ))}
             </div>
 
