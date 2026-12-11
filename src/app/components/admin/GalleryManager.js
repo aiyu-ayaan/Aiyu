@@ -6,6 +6,8 @@ import {
     FaArrowUp,
     FaArrowsRotate,
     FaCheck,
+    FaEye,
+    FaEyeSlash,
     FaFloppyDisk,
     FaPen,
     FaGripVertical,
@@ -19,7 +21,7 @@ import {
 import Image from 'next/image';
 import { heicPreviewUrl, isHeicFile } from '@/utils/heicPreview';
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
-import { Badge, EmptyState, Field, Loading, Panel, Stat } from './ui';
+import { Badge, BulkBar, EmptyState, Field, Loading, Panel, Stat, putJson, useSelection } from './ui';
 import '@/app/styles/admin-showcase.css';
 
 // The server lists pinned photos first, then by `order` (server/src/pages.rs GALLERY_ORDER); the list here must agree.
@@ -50,8 +52,6 @@ export default function GalleryManager() {
     const [savingEdit, setSavingEdit] = useState(false);
 
     // Multi-select state
-    const [selectedImages, setSelectedImages] = useState(new Set());
-    const [deleting, setDeleting] = useState(false);
     const [aiEnabled, setAiEnabled] = useState(false);
 
     // AI Generation State
@@ -311,11 +311,6 @@ export default function GalleryManager() {
             const data = await res.json();
             if (data.success) {
                 setImages(images.filter(img => img._id !== id));
-                if (selectedImages.has(id)) {
-                    const newSelected = new Set(selectedImages);
-                    newSelected.delete(id);
-                    setSelectedImages(newSelected);
-                }
                 showNotification(true, 'Image deleted');
             } else {
                 showNotification(false, data.error);
@@ -326,72 +321,20 @@ export default function GalleryManager() {
         }
     };
 
-    // --- Bulk Selection & Deletion Logic ---
-    const toggleSelection = (id) => {
-        const newSelected = new Set(selectedImages);
-        if (newSelected.has(id)) {
-            newSelected.delete(id);
-        } else {
-            newSelected.add(id);
-        }
-        setSelectedImages(newSelected);
-    };
+    // --- Pin, Hide, Edit & Order Logic ---
+    const setGalleryHidden = (id, hidden) => putJson('/api/gallery', { id, update: { isHidden: hidden } });
 
-    const selectAll = () => {
-        if (selectedImages.size === images.length) {
-            setSelectedImages(new Set());
+    const toggleHidden = async (image) => {
+        const hidden = !image.isHidden;
+        const res = await setGalleryHidden(image._id, hidden);
+        if (res.ok) {
+            setImages((prev) => prev.map((img) => (img._id === image._id ? { ...img, isHidden: hidden } : img)));
+            showNotification(true, hidden ? 'Photo hidden from the gallery' : 'Photo shown in the gallery');
         } else {
-            const allIds = new Set(images.map(img => img._id));
-            setSelectedImages(allIds);
+            showNotification(false, 'Failed to update photo');
         }
     };
 
-    const handleBulkDelete = async () => {
-        const count = selectedImages.size;
-        if (count === 0) return;
-
-        if (!(await confirm({
-            title: `Delete ${count} images?`,
-            message: 'Are you sure you want to delete these images? This action cannot be undone.',
-            confirmText: 'Delete',
-            danger: true,
-        }))) return;
-
-        setDeleting(true);
-        let deletedCount = 0;
-        let failCount = 0;
-
-        const idsToDelete = Array.from(selectedImages);
-
-        for (const id of idsToDelete) {
-            try {
-                const res = await fetch(`/api/gallery?id=${id}`, {
-                    method: 'DELETE',
-                });
-                const data = await res.json();
-
-                if (data.success) {
-                    deletedCount++;
-                    setImages(prev => prev.filter(img => img._id !== id));
-                } else {
-                    failCount++;
-                }
-            } catch {
-                failCount++;
-            }
-        }
-
-        setSelectedImages(new Set());
-        setDeleting(false);
-
-        if (deletedCount > 0) {
-            showNotification(true, `Deleted ${deletedCount} image${deletedCount === 1 ? '' : 's'}${failCount > 0 ? `. Failed: ${failCount}` : ''}`);
-        } else {
-            showNotification(false, 'Failed to delete images.');
-        }
-    };
-
-    // --- Pin, Edit & Order Logic ---
     const togglePin = async (id, currentStatus) => {
         try {
             const res = await fetch(`/api/gallery`, {
@@ -573,6 +516,7 @@ export default function GalleryManager() {
             });
     }, [images, searchQuery, filterMode]);
     const canReorder = filterMode === 'all' && !searchQuery.trim();
+    const selection = useSelection(visibleImages.map(({ image }) => image._id));
 
     return (
         <div className="adm-sc-root space-y-6">
@@ -840,22 +784,6 @@ export default function GalleryManager() {
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         {isSavingOrder && <Badge tone="info">Saving order…</Badge>}
-                        {images.length > 0 && (
-                            <button type="button" onClick={selectAll} className="adm-btn">
-                                {selectedImages.size === images.length ? 'Deselect all' : 'Select all'}
-                            </button>
-                        )}
-                        {selectedImages.size > 0 && (
-                            <button
-                                type="button"
-                                onClick={handleBulkDelete}
-                                disabled={deleting}
-                                className="adm-btn adm-btn-danger"
-                            >
-                                {deleting ? <FaSpinner className="animate-spin" aria-hidden="true" /> : <FaTrash aria-hidden="true" />}
-                                Delete selected ({selectedImages.size})
-                            </button>
-                        )}
                     </div>
                 }
             >
@@ -891,6 +819,16 @@ export default function GalleryManager() {
                         </div>
                     </div>
 
+                    {!loading && (
+                        <BulkBar
+                            selection={selection}
+                            noun="photo"
+                            className="rounded-[10px] border border-[var(--hairline)]"
+                            remove={(id) => fetch(`/api/gallery?id=${id}`, { method: 'DELETE' })}
+                            setHidden={setGalleryHidden}
+                            onDone={fetchImages}
+                        />
+                    )}
                     {loading ? (
                         <Loading label="Loading gallery photos" rows={4} />
                     ) : visibleImages.length === 0 ? (
@@ -905,7 +843,7 @@ export default function GalleryManager() {
                     ) : (
                         <div className="adm-sc-gallery">
                             {visibleImages.map(({ image, idx }) => {
-                                const isSelected = selectedImages.has(image._id);
+                                const isSelected = selection.has(image._id);
                                 const isBeingDragged = draggedItemIdx === idx;
                                 const isDragOver = dragOverItemIdx === idx && !isBeingDragged;
 
@@ -918,11 +856,11 @@ export default function GalleryManager() {
                                         data-selected={isSelected}
                                         data-dragging={isBeingDragged}
                                         data-drag-over={isDragOver}
-                                        className="adm-sc-photo"
+                                        className={`adm-sc-photo ${image.isHidden ? 'adm-hidden-item' : ''}`}
                                     >
                                         <button
                                             type="button"
-                                            onClick={() => toggleSelection(image._id)}
+                                            onClick={() => selection.toggle(image._id)}
                                             aria-pressed={isSelected}
                                             aria-label={`${isSelected ? 'Deselect' : 'Select'} ${image.description || 'photo'}`}
                                             className="adm-sc-photo-media cursor-pointer border-0 p-0 text-left"
@@ -937,6 +875,7 @@ export default function GalleryManager() {
                                             />
                                             <span className="absolute left-2 top-2 flex flex-wrap gap-1">
                                                 {image.isPinned && <Badge tone="info">Pinned</Badge>}
+                                                {image.isHidden && <Badge tone="warn">Hidden</Badge>}
                                                 {!image.thumbnail && <Badge tone="warn">Raw</Badge>}
                                             </span>
                                         </button>
@@ -990,7 +929,7 @@ export default function GalleryManager() {
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        onClick={() => toggleSelection(image._id)}
+                                                        onClick={() => selection.toggle(image._id)}
                                                         className="adm-icon-btn"
                                                         aria-pressed={isSelected}
                                                         title={isSelected ? 'Deselect photo' : 'Select photo'}
@@ -1013,6 +952,16 @@ export default function GalleryManager() {
                                                             className={image.isPinned ? 'text-[var(--adm-accent-ink)]' : ''}
                                                             aria-hidden="true"
                                                         />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleHidden(image)}
+                                                        className="adm-icon-btn"
+                                                        aria-pressed={!!image.isHidden}
+                                                        title={image.isHidden ? 'Show in gallery' : 'Hide from gallery'}
+                                                        aria-label={image.isHidden ? 'Show in gallery' : 'Hide from gallery'}
+                                                    >
+                                                        {image.isHidden ? <FaEyeSlash className="text-[var(--adm-warn-ink)]" aria-hidden="true" /> : <FaEye aria-hidden="true" />}
                                                     </button>
                                                     <button
                                                         type="button"
