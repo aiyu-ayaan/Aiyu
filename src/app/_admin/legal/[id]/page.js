@@ -183,7 +183,7 @@ export default function EditLegalAppPage() {
 
                                         <div className="flex items-center gap-1 shrink-0">
                                             <HiddenSwitch hidden={!doc.published} label={doc.title} onChange={(hidden) => setPublished(doc, !hidden)} />
-                                            {doc.published && (
+                                            {doc.published ? (
                                                 <a
                                                     href={`/${app.slug}/${doc.slug}`}
                                                     target="_blank"
@@ -194,6 +194,8 @@ export default function EditLegalAppPage() {
                                                 >
                                                     <FaArrowUpRightFromSquare className="w-3.5 h-3.5" />
                                                 </a>
+                                            ) : (
+                                                <span aria-hidden="true" className="adm-icon-btn invisible" />
                                             )}
                                             <Link
                                                 href={`/admin/legal/${app._id}/pages/${doc._id}`}

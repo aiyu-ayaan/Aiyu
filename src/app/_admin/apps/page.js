@@ -356,7 +356,7 @@ export default function AdminApps() {
                                         >
                                             <FaGripVertical aria-hidden="true" />
                                         </button>
-                                        <span className="adm-num text-[var(--text-secondary)]">{index + 1}</span>
+                                        <span className="adm-num w-6 text-right text-[var(--text-secondary)]">{index + 1}</span>
                                     </div>
                                     <div className="min-w-0">
                                         <div className="flex min-w-0 items-center gap-3">
@@ -410,7 +410,7 @@ export default function AdminApps() {
                                             label={deployment.name}
                                             onChange={(hidden) => setAppHidden(deployment, hidden)}
                                         />
-                                        {deployment.hostedUrl && (
+                                        {deployment.hostedUrl ? (
                                             <a
                                                 href={deployment.hostedUrl}
                                                 target="_blank"
@@ -421,6 +421,8 @@ export default function AdminApps() {
                                             >
                                                 <FaArrowUpRightFromSquare aria-hidden="true" />
                                             </a>
+                                        ) : (
+                                            <span aria-hidden="true" className="adm-icon-btn min-h-11 min-w-11 invisible" />
                                         )}
                                         <Link
                                             href={`/admin/apps/${deployment._id}`}
