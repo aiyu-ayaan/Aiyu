@@ -89,7 +89,7 @@ function Slab({ chapter, content, slab, index, focused, still, onPick }) {
             type="button"
             data-slab={chapter.id}
             onClick={() => onPick(chapter.id)}
-            className="fly-slab absolute left-0 block w-full overflow-hidden rounded-[28px] border text-left"
+            className="fly-slab pointer-events-auto absolute left-0 block w-full overflow-hidden rounded-[28px] border text-left"
             style={{
                 top: slab.y,
                 height: slab.h,
@@ -367,7 +367,8 @@ export default function Flythrough({ data, startId, onClose }) {
         >
             <div
                 ref={worldRef}
-                className="absolute left-1/2 top-0"
+                // The plane itself must not take clicks: the risen slab sits partly behind it in depth.
+                className="pointer-events-none absolute left-1/2 top-0"
                 style={{ width: SLAB_W, height: length, transformOrigin: '50% 0', transformStyle: 'preserve-3d', willChange: 'transform' }}
             >
                 {/* The ground: a faint grid well past the ribbon's edges. */}
