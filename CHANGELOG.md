@@ -1,5 +1,31 @@
 # Changelog
 
+## [7.0.5](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.4...v7.0.5) (2026-12-11)
+
+### Features
+
+* Rays only in the flythrough
+* 3D flythrough of the home chapters
+* Section rail with wires to the active chapter
+* Shared chapter list and flythrough geometry
+
+### Bug Fixes
+
+* Release the home 3D flythrough, steadier camera and slab clicks, and dead HyperFrames cache cleanup
+* Flythrough slabs take real pointer clicks
+* Steadier flythrough camera, depth fog and chapter labels
+* Straight rays to title markers in the section rail
+* Flythrough without films under reduced motion; land past the scene handoff
+
+### Other Changes
+
+* Drop tracked story tool cache and ignore .hyperframes/
+* Bump lenis from 1.3.29 to 1.3.30 (#346)
+* Bump globals from 17.14.0 to 17.15.0 (#347)
+* Bump @testing-library/user-event (#348)
+* Bump minimatch from 11.0.9 to 11.0.10 (#349)
+* Bump css-what from 8.0.0 to 8.1.0 (#355)
+
 ## [7.0.4](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.3...v7.0.4) (2026-12-11)
 
 ### Features
