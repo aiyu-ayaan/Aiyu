@@ -123,7 +123,7 @@ export default function DeploymentForm({ initialData, isEdit = false, defaultPro
     const makePrimary = (index) => setPlatforms((list) => [list[index], ...list.filter((_, i) => i !== index)]);
 
     useEffect(() => {
-        fetch('/api/projects')
+        fetch('/api/projects?all=true')
             .then((response) => (response.ok ? response.json() : []))
             .then((rows) => setProjects(Array.isArray(rows) ? rows : []))
             .catch(() => setProjects([]));

@@ -11,9 +11,6 @@ const CHAPTERS = [
     ...LIFE_STORY.map((chapter) => ({ id: `story-${chapter.id}`, label: chapter.label, accent: chapter.accent })),
     { id: 'v2-snapshot', label: 'system', accent: 'var(--status-success)' },
     { id: 'v2-status', label: 'status', accent: 'var(--accent-purple)' },
-    { id: 'v2-tech', label: 'stack', accent: 'var(--accent-orange)' },
-    { id: 'v2-about', label: 'about', accent: 'var(--accent-pink)' },
-    { id: 'v2-showcase', label: 'workspaces', accent: 'var(--accent-cyan)' },
     { id: 'v2-projects', label: 'projects', accent: 'var(--accent-cyan)' },
     { id: 'v2-blogs', label: 'notes', accent: 'var(--accent-purple)' },
     { id: 'v2-network', label: 'network', accent: 'var(--accent-orange)' },
@@ -36,7 +33,7 @@ const formatTimecode = (px) => {
  * ● REC + current chapter, one progress bar per chapter, and a running
  * timecode. It fades in once the film hands off (first chapter reaches the
  * viewport) and out at the footer. A chapter missing from the page (a
- * section disabled in admin) keeps an empty bar. Hidden for reduced motion.
+ * section disabled in admin) gets no bar. Hidden for reduced motion.
  */
 const SceneHud = () => {
     const ref = useRef(null);
@@ -48,6 +45,10 @@ const SceneHud = () => {
 
             const present = CHAPTERS.filter((chapter) => document.getElementById(chapter.id));
             if (!present.length) return;
+            // A chapter left off the page (no posts, hidden in the header, no sites) gets no bar.
+            root.querySelectorAll('[data-hud]').forEach((bar) => {
+                bar.hidden = !present.some((chapter) => chapter.id === bar.dataset.hud);
+            });
 
             const label = root.querySelector('.hud-label');
             const dot = root.querySelector('.hud-dot');

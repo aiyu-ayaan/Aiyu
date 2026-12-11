@@ -596,7 +596,7 @@ export default function VisualEditor({ model, onChange }) {
 
     useEffect(() => {
         let cancelled = false;
-        fetch('/api/projects')
+        fetch('/api/projects?all=true')
             .then((r) => r.json())
             .then((data) => { if (!cancelled) setPortfolio(Array.isArray(data) ? data : []); })
             .catch(() => {});

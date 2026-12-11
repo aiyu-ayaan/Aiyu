@@ -24,7 +24,7 @@ use Kind::{Bool, Int, OptText, Text};
 
 pub(crate) const APP: Table = Table {
     name: "LegalApp",
-    columns: &[("name", Text), ("slug", Text), ("packageName", Text), ("description", Text), ("contactEmail", Text), ("deploymentId", OptText)],
+    columns: &[("name", Text), ("slug", Text), ("packageName", Text), ("description", Text), ("contactEmail", Text), ("deploymentId", OptText), ("isHidden", Bool)],
     created_at: true,
     updated_at: true,
 };
@@ -222,13 +222,23 @@ async fn update_app(state: &AppState, id: &str, patch: Value) -> anyhow::Result<
     if has("deploymentId") {
         data.insert("deploymentId".into(), deployment_id(&state.db, &patch["deploymentId"]).await?);
     }
+    if has("isHidden") {
+        data.insert("isHidden".into(), truthy(&patch["isHidden"]).into());
+    }
     let slug = data.get("slug").and_then(Value::as_str).unwrap_or_default().to_string();
     write::update(&state.db, &APP, id, data)
         .await
         .map_err(|e| duplicate(e, format!("Slug \"{slug}\" is already used by another legal app.")))?;
     let updated = app_with_docs(&state.db, id).await?;
-    let gone = if updated["slug"] != existing["slug"] { app_paths(&existing) } else { vec![] };
-    changed(state, app_paths(&updated), gone).await;
+    // A hidden app leaves the site: its pages are gone, not updated.
+    let (live, gone) = if truthy(&updated["isHidden"]) {
+        (vec![], app_paths(&existing))
+    } else if updated["slug"] != existing["slug"] {
+        (app_paths(&updated), app_paths(&existing))
+    } else {
+        (app_paths(&updated), vec![])
+    };
+    changed(state, live, gone).await;
     Ok(updated)
 }
 

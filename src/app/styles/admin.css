@@ -308,6 +308,55 @@
     cursor: pointer;
   }
 
+  /* Bulk selection bar (ui/bulk.js): sticks to the top of its panel while rows are picked. */
+  .adm-bulk {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    min-height: 3.25rem;
+    padding: 0.375rem 1rem;
+    border-bottom: 1px solid var(--hairline);
+    background: var(--bg-primary);
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+  }
+
+  .adm-bulk-active {
+    background: color-mix(in srgb, var(--accent-cyan) 8%, var(--bg-primary));
+    color: var(--text-bright);
+  }
+
+  .adm-bulk-count {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .adm-bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    margin-left: auto;
+  }
+
+  /* 44px target around the 18px box. */
+  .adm-bulk-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin: -0.375rem -0.5rem;
+    cursor: pointer;
+  }
+
+  .adm-hidden-item {
+    opacity: 0.55;
+  }
+
   .adm-help {
     font-size: 0.78125rem;
     color: var(--adm-hint);

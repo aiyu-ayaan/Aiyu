@@ -16,7 +16,7 @@ export default function ProjectAppLinks({ project }) {
 
     useEffect(() => {
         if (!project?._id) return;
-        fetch('/api/deployments')
+        fetch('/api/deployments?all=true')
             .then((response) => (response.ok ? response.json() : []))
             .then((rows) => setApps((Array.isArray(rows) ? rows : []).filter((row) => row.projectId === project._id)))
             .catch(() => setApps([]));

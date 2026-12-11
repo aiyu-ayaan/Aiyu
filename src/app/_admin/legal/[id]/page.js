@@ -15,7 +15,7 @@ import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackP
 import LegalAppForm from '@/app/components/admin/legal/LegalAppForm';
 import { requestJson } from '@/app/components/admin/legal/legalUi';
 import { LEGAL_KINDS } from '@/lib/legalKinds';
-import { PageHeader, Panel, Badge, EmptyState, Loading } from '@/app/components/admin/ui';
+import { PageHeader, Panel, Badge, BulkBar, EmptyState, HiddenSwitch, Loading, RowCheck, putJson, useSelection } from '@/app/components/admin/ui';
 import '@/app/styles/admin-blogs.css';
 
 export default function EditLegalAppPage() {
@@ -36,6 +36,14 @@ export default function EditLegalAppPage() {
     }, [id]);
 
     useEffect(() => { load(); }, [load]);
+
+    const selection = useSelection((app?.documents || []).map((d) => d._id));
+
+    const setPublished = async (doc, published) => {
+        const res = await putJson(`/api/legal/documents/${doc._id}`, { published });
+        if (res.ok) load();
+        else toast.error(`Failed to ${published ? 'publish' : 'unpublish'} ${doc.title}`);
+    };
 
     const deleteDocument = async (doc) => {
         if (!(await confirm({ title: `Delete "${doc.title}"?`, message: `/${app.slug}/${doc.slug} will stop working.`, confirmText: 'Delete', danger: true }))) return;
@@ -135,10 +143,21 @@ export default function EditLegalAppPage() {
                                 description="Start with one of the preset page types below or create a custom legal document."
                             />
                         ) : (
+                            <>
+                            <BulkBar
+                                selection={selection}
+                                noun="page"
+                                remove={(docId) => fetch(`/api/legal/documents/${docId}`, { method: 'DELETE' })}
+                                setHidden={(docId, hidden) => putJson(`/api/legal/documents/${docId}`, { published: !hidden })}
+                                hideLabel="Unpublish"
+                                showLabel="Publish"
+                                onDone={load}
+                            />
                             <ul className="adm-list">
                                 {docs.map((doc) => (
                                     <li key={doc._id} className="adm-row flex-wrap justify-between gap-3">
                                         <div className="flex items-center gap-3 min-w-0 flex-1 basis-56">
+                                            <RowCheck selection={selection} id={doc._id} label={doc.title} />
                                             <div className="adm-thumb" aria-hidden="true">
                                                 <FaFileLines className="w-4 h-4" />
                                             </div>
@@ -163,7 +182,8 @@ export default function EditLegalAppPage() {
                                         </div>
 
                                         <div className="flex items-center gap-1 shrink-0">
-                                            {doc.published && (
+                                            <HiddenSwitch hidden={!doc.published} label={doc.title} onChange={(hidden) => setPublished(doc, !hidden)} />
+                                            {doc.published ? (
                                                 <a
                                                     href={`/${app.slug}/${doc.slug}`}
                                                     target="_blank"
@@ -174,6 +194,8 @@ export default function EditLegalAppPage() {
                                                 >
                                                     <FaArrowUpRightFromSquare className="w-3.5 h-3.5" />
                                                 </a>
+                                            ) : (
+                                                <span aria-hidden="true" className="adm-icon-btn invisible" />
                                             )}
                                             <Link
                                                 href={`/admin/legal/${app._id}/pages/${doc._id}`}
@@ -196,6 +218,7 @@ export default function EditLegalAppPage() {
                                     </li>
                                 ))}
                             </ul>
+                            </>
                         )}
 
                         <div className="adm-panel-foot justify-start">

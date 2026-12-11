@@ -386,7 +386,7 @@ async fn website_context(state: &AppState) -> anyhow::Result<Value> {
             fields.shift_remove("searchVector");
         }
     }
-    let gallery = list("Gallery", r#"ORDER BY "isPinned" DESC, "order" ASC, "createdAt" DESC"#).await?;
+    let gallery = list("Gallery", pages::GALLERY_ORDER).await?;
     let socials = list("Social", "").await?;
     let themes = list("Theme", "").await?;
     let summary = json!({

@@ -1,0 +1,212 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"root","type":"string","label":"This site host","default":"aiyu.co.in"},
+    {"id":"sites","type":"string","label":"Sites (host~name~description|…)","default":"learn.aiyu.co.in~Learn~Everything that makes this laptop mine|tools.aiyu.co.in~Tools~Small utilities, one job each"},
+    {"id":"bg","type":"color","label":"Background","default":"#0b0f14"},
+    {"id":"surface","type":"color","label":"Surface","default":"#121821"},
+    {"id":"fg","type":"color","label":"Text","default":"#f2f5f9"},
+    {"id":"muted","type":"color","label":"Muted text","default":"#8f99a6"},
+    {"id":"line","type":"color","label":"Hairline","default":"#243040"},
+    {"id":"c1","type":"color","label":"Accent 1","default":"#5ee1ff"},
+    {"id":"c2","type":"color","label":"Accent 2","default":"#a78bfa"},
+    {"id":"c3","type":"color","label":"Accent 3","default":"#ff5fa2"},
+    {"id":"c4","type":"color","label":"Accent 4","default":"#ffb454"},
+    {"id":"ok","type":"color","label":"Success","default":"#4ade80"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>aiyu — network</title>
+    <script src="/hf/vendor/hyperframe.runtime.iife.js"></script>
+    <script src="/hf/vendor/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg, #0b0f14); }
+      #root {
+        position: relative; width: 100%; height: 100%; overflow: hidden;
+        color: var(--fg); background: var(--bg);
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        --mono: ui-monospace, monospace;
+      }
+      .clip { position: absolute; inset: 0; }
+
+      #chip { position: absolute; left: 4vmin; top: 3.6vmin; z-index: 20; display: flex; align-items: center; gap: 1.2vmin; font-family: var(--mono); font-size: 1.45vmin; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); }
+      #chip b { color: var(--fg); font-weight: 600; }
+      #chip i { width: 4vmin; height: 1px; background: var(--line); }
+      #stamp { position: absolute; right: 4vmin; top: 3vmin; z-index: 20; text-align: right; font-family: var(--mono); color: var(--fg); }
+      #stamp small { display: block; font-size: 1.3vmin; letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
+      #stamp b { display: block; margin-top: 0.4vmin; font-size: 3vmin; font-weight: 600; }
+
+      #scene { display: flex; align-items: center; justify-content: space-between; padding: 12vmin 8vmin 12vmin; gap: 10vmin; }
+      #wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+      #wires path { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+
+      #hub { position: relative; z-index: 2; flex: 0 0 auto; padding: 3.4vmin 3.8vmin; border-radius: 1.6vmin; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 4vmin 9vmin -3vmin rgba(0, 0, 0, 0.6); font-family: var(--mono); }
+      #hub small { display: block; font-size: 1.5vmin; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); }
+      #hub b { display: block; margin-top: 1.4vmin; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 5.4vmin; font-weight: 800; letter-spacing: -0.04em; color: var(--fg); }
+      #hub p { margin-top: 1.4vmin; font-size: 1.6vmin; color: var(--ok); }
+      #cmd { display: inline-block; white-space: pre; overflow: hidden; vertical-align: bottom; }
+
+      #nodes { position: relative; z-index: 2; flex: 0 1 92vmin; min-width: 0; display: flex; flex-direction: column; gap: 3vmin; }
+      .node { padding: 2.6vmin 3vmin; border-radius: 1.4vmin; background: color-mix(in srgb, var(--surface) 85%, transparent); box-shadow: 0 0 0 1px var(--line); }
+      .node h3 { font-size: 5vmin; font-weight: 800; letter-spacing: -0.04em; line-height: 1; overflow-wrap: anywhere; }
+      .node h3 span { font-family: var(--mono); font-size: 2.3vmin; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+      .node .nm { margin-top: 1.2vmin; font-size: 2.1vmin; font-weight: 600; }
+      .node .ds { margin-top: 0.6vmin; font-size: 2vmin; line-height: 1.4; color: var(--muted); }
+      .node .st { margin-top: 1.4vmin; font-family: var(--mono); font-size: 1.5vmin; letter-spacing: 0.2em; text-transform: uppercase; color: var(--ok); }
+      #nodes.dense .node { padding: 1.8vmin 2.6vmin; }
+      #nodes.dense .node h3 { font-size: 3.8vmin; }
+      #nodes.dense .ds { display: none; }
+
+      #end { position: absolute; left: 8vmin; bottom: 10vmin; font-family: var(--mono); font-size: 1.6vmin; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); }
+
+      @media (orientation: portrait) {
+        #scene { flex-direction: column; justify-content: center; align-items: stretch; padding: 15vmin 6vmin 16vmin; gap: 8vmin; }
+        #hub { align-self: center; text-align: center; }
+        #hub small { font-size: 2.4vmin; }
+        #hub b { font-size: 7.4vmin; }
+        #hub p { font-size: 2.4vmin; }
+        #nodes { flex: none; }
+        .node h3 { font-size: 7vmin; }
+        .node h3 span { font-size: 3.2vmin; }
+        .node .nm { font-size: 3.2vmin; }
+        .node .ds { font-size: 3vmin; }
+        .node .st { font-size: 2.3vmin; }
+        #nodes.dense .node h3 { font-size: 5.6vmin; }
+        #end { left: 6vmin; bottom: 9vmin; font-size: 2.4vmin; }
+        #chip { font-size: 2.6vmin; }
+        #stamp small { font-size: 2.2vmin; }
+        #stamp b { font-size: 4.6vmin; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="network" data-start="0" data-duration="7" data-width="1080" data-height="1920">
+      <div id="chip"><b>net</b><i></i><span>/etc/hosts</span></div>
+      <div id="stamp"><small>hosts</small><b id="count">0</b></div>
+
+      <section id="scene" class="clip" data-start="0" data-duration="7" data-track-index="1">
+        <svg id="wires" aria-hidden="true"></svg>
+        <div id="hub">
+          <small>you are here</small>
+          <b id="hub-host"></b>
+          <p><span id="cmd"></span></p>
+        </div>
+        <div id="nodes"></div>
+        <p id="end">same person · same standards</p>
+      </section>
+    </div>
+
+    <script>
+      (function () {
+        // Variables: composition defaults, overridden by the embedding page's
+        // query string (the home page passes the owner's sites).
+        var vars = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
+        var q = new URLSearchParams(location.search);
+        var get = function (k, d) { return q.has(k) ? q.get(k) : (vars[k] != null ? vars[k] : d); };
+        var clamp = function (s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1).trim() + "…" : s; };
+        var ROOT = clamp(get("root", "localhost"), 30);
+        var SITES = String(get("sites", "")).split("|").map(function (row) {
+          var p = row.split("~");
+          return { host: clamp(p[0], 40), name: clamp(p[1], 32), desc: clamp(p[2], 90) };
+        }).filter(function (s) { return s.host; }).slice(0, 4);
+        var ACCENTS = ["var(--c1)", "var(--c3)", "var(--c4)", "var(--c2)"];
+
+        var $ = function (sel) { return document.querySelector(sel); };
+        var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+
+        $("#hub-host").textContent = ROOT;
+        var cmd = "$ resolve --all";
+        $("#cmd").textContent = cmd;
+        $("#count").textContent = String(SITES.length);
+        if (SITES.length > 2) $("#nodes").className = "dense";
+        $("#nodes").innerHTML = SITES.map(function (s, k) {
+          var dot = s.host.indexOf(".");
+          var label = dot > 0 ? s.host.slice(0, dot) : s.host;
+          var rest = dot > 0 ? s.host.slice(dot) : "";
+          return '<div class="node" id="n-' + k + '" style="--ac:' + ACCENTS[k % ACCENTS.length] + '">' +
+            '<h3 style="color: var(--ac)">' + esc(label) + "<span>" + esc(rest) + "</span></h3>" +
+            (s.name ? '<p class="nm">' + esc(s.name) + "</p>" : "") +
+            (s.desc ? '<p class="ds">' + esc(s.desc) + "</p>" : "") +
+            '<p class="st">● resolved</p></div>';
+        }).join("");
+
+        // Wires from the hub to each host, measured from the laid-out frame.
+        // Re-measured on resize: the player may size the frame after this runs.
+        var svg = "";
+        SITES.forEach(function (_, k) {
+          var c = ACCENTS[k % ACCENTS.length];
+          svg += '<path id="w-' + k + '" stroke="' + c + '" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" />' +
+            '<circle id="p-' + k + '" r="0" fill="' + c + '" />';
+        });
+        $("#wires").innerHTML = svg;
+        var placeWires = function () {
+          var box = $("#scene").getBoundingClientRect();
+          var h = $("#hub");
+          var hub = { left: h.offsetLeft, top: h.offsetTop, width: h.offsetWidth, height: h.offsetHeight };
+          hub.right = hub.left + hub.width; hub.bottom = hub.top + hub.height;
+          var portrait = box.height > box.width;
+          $("#wires").setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
+          SITES.forEach(function (_, k) {
+            // Offsets, not client rects: they ignore the entrance transforms.
+            var el = $("#n-" + k);
+            var nodes = $("#nodes");
+            var n = { left: nodes.offsetLeft + el.offsetLeft, top: nodes.offsetTop + el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+            var x1, y1, x2, y2, d;
+            if (portrait) {
+              // Down into each card's top edge; wires to lower cards pass behind the ones above.
+              x1 = hub.left + hub.width / 2; y1 = hub.bottom;
+              x2 = n.left + n.width * 0.18; y2 = n.top;
+              var my = (y1 + y2) / 2;
+              d = "M" + x1 + "," + y1 + " C" + x1 + "," + my + " " + x2 + "," + my + " " + x2 + "," + y2;
+            } else {
+              x1 = hub.right; y1 = hub.top + hub.height / 2;
+              x2 = n.left; y2 = n.top + n.height / 2;
+              var mx = (x1 + x2) / 2;
+              d = "M" + x1 + "," + y1 + " C" + mx + "," + y1 + " " + mx + "," + y2 + " " + x2 + "," + y2;
+            }
+            $("#w-" + k).setAttribute("d", d);
+          });
+        };
+        placeWires();
+        window.addEventListener("resize", placeWires);
+
+        var tl = gsap.timeline({ paused: true, defaults: { ease: "expo.out" } });
+
+        // Opening (0 → 1.0 s plays with the scene change): the hub boots.
+        tl.fromTo("#chip", { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.6 }, 0);
+        tl.fromTo("#stamp", { opacity: 0, x: 16 }, { opacity: 1, x: 0, duration: 0.6 }, 0.05);
+        tl.fromTo("#hub", { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 1 }, 0.05);
+        tl.fromTo("#cmd", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 0.6, ease: "steps(" + cmd.length + ")" }, 0.7);
+
+        // Each wire draws out, a packet runs along it and the host lights up.
+        SITES.forEach(function (_, k) {
+          var at = 1.5 + k * 0.55;
+          var path = $("#w-" + k);
+          var dot = { t: 0 };
+          tl.fromTo(path, { attr: { "stroke-dashoffset": 1 } }, { attr: { "stroke-dashoffset": 0 }, duration: 1.1, ease: "power2.inOut" }, at);
+          tl.fromTo(dot, { t: 0 }, {
+            t: 1, duration: 1.1, ease: "power2.inOut",
+            onUpdate: function () {
+              var p = path.getPointAtLength(dot.t * path.getTotalLength());
+              var c = $("#p-" + k);
+              c.setAttribute("r", dot.t > 0 ? 6 : 0);
+              c.setAttribute("cx", p.x);
+              c.setAttribute("cy", p.y);
+            },
+          }, at);
+          tl.fromTo("#n-" + k, { opacity: 0, x: 30 }, { opacity: 1, x: 0, duration: 0.9 }, at + 0.7);
+          tl.fromTo("#n-" + k + " .st", { opacity: 0 }, { opacity: 1, duration: 0.3 }, at + 1.1);
+        });
+
+        tl.fromTo("#end", { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.7 }, 1.8 + SITES.length * 0.55);
+
+        window.__timelines = window.__timelines || {};
+        window.__timelines["network"] = tl;
+      })();
+    </script>
+  </body>
+</html>

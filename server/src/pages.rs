@@ -126,6 +126,11 @@ pub async fn try_singleton(db: &Db, table: &str, timestamps: bool) -> anyhow::Re
     Ok(Value::Object(out))
 }
 
+/// How every reader lists the gallery: pinned first, then the saved order, newest first among equals.
+pub const GALLERY_ORDER: &str = r#"ORDER BY "isPinned" DESC, "order" ASC, "createdAt" DESC"#;
+/// The gallery as the public site shows it: hidden photos left out.
+pub const GALLERY_PUBLIC: &str = r#"WHERE NOT "isHidden" ORDER BY "isPinned" DESC, "order" ASC, "createdAt" DESC"#;
+
 /// `toClientList(key, rows)` for a relational model: `id` becomes `_id` (first), other columns as-is.
 /// `table` and `rest` (WHERE/ORDER BY) are always constants from this crate.
 pub async fn client_rows(db: &Db, table: &str, rest: &str) -> anyhow::Result<Vec<Value>> {
@@ -144,8 +149,10 @@ pub fn to_client_row(v: Value) -> Value {
 }
 
 /// `getDeploymentsData` (sortDeployments): displayOrder ascending (unset last), then most recently updated.
-pub async fn deployments(db: &Db) -> anyhow::Result<Vec<Value>> {
-    client_rows(db, "Deployment", r#"ORDER BY "displayOrder" ASC NULLS LAST, "updatedAt" DESC, "createdAt" DESC"#).await
+/// `hidden`: the admin list, which also gets the hidden apps.
+pub async fn deployments(db: &Db, hidden: bool) -> anyhow::Result<Vec<Value>> {
+    let filter = if hidden { "" } else { r#"WHERE NOT "isHidden""# };
+    client_rows(db, "Deployment", &format!(r#"{filter} ORDER BY "displayOrder" ASC NULLS LAST, "updatedAt" DESC, "createdAt" DESC"#)).await
 }
 
 /// The last four digits in a row (the greedy `.*(\d{4})`), else 0.
@@ -156,8 +163,10 @@ fn last_year(text: &str) -> u32 {
 
 /// `getProjectsData` (sortProjects): displayOrder ascending (unset last), then the last 4-digit year, newest first.
 /// `list`: the index only checks that a readme exists, so it gets a one-character marker instead of ~260 KB of text.
-pub async fn projects(db: &Db, list: bool) -> anyhow::Result<Vec<Value>> {
-    let mut rows = client_rows(db, "Project", r#"ORDER BY "displayOrder" ASC NULLS LAST, "createdAt" DESC"#).await?;
+/// `hidden`: the admin list, which also gets the hidden projects.
+pub async fn projects(db: &Db, list: bool, hidden: bool) -> anyhow::Result<Vec<Value>> {
+    let filter = if hidden { "" } else { r#"WHERE NOT "isHidden""# };
+    let mut rows = client_rows(db, "Project", &format!(r#"{filter} ORDER BY "displayOrder" ASC NULLS LAST, "createdAt" DESC"#)).await?;
     // A stable sort keeps the newest first among equals.
     rows.sort_by_key(|r| (r["displayOrder"].as_i64().unwrap_or(i64::MAX), std::cmp::Reverse(last_year(r["year"].as_str().unwrap_or("")))));
     if list {
@@ -229,7 +238,8 @@ pub async fn entity_by_identifier(db: &Db, table: &str, prefix: &str, base: &str
     if norm.is_empty() {
         return Ok(Lookup::NotFound);
     }
-    let one = |cond: &str| format!(r#"SELECT {} FROM "{table}" WHERE {cond} LIMIT 1"#, row_json(table));
+    // Hidden entries are not on the site: they read as missing.
+    let one = |cond: &str| format!(r#"SELECT {} FROM "{table}" WHERE {cond} AND NOT "isHidden" LIMIT 1"#, row_json(table));
     let mut found: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(one("slug = $1"))).bind(norm).fetch_optional(db).await?;
     if found.is_none() {
         found = sqlx::query_scalar(sqlx::AssertSqlSafe(one("id = $1"))).bind(norm).fetch_optional(db).await?;
@@ -237,12 +247,20 @@ pub async fn entity_by_identifier(db: &Db, table: &str, prefix: &str, base: &str
     let row = match found {
         Some(raw) => to_client_row(serde_json::from_str(&raw)?),
         None => {
-            let slugless = client_rows(db, table, "WHERE slug = ''").await?;
+            // A hidden entry is gone, not renamed: no redirect to a look-alike slug.
+            let hidden: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT EXISTS(SELECT 1 FROM "{table}" WHERE (slug = $1 OR id = $1) AND "isHidden")"#)))
+                .bind(norm)
+                .fetch_one(db)
+                .await?;
+            if hidden {
+                return Ok(Lookup::NotFound);
+            }
+            let slugless = client_rows(db, table, r#"WHERE slug = '' AND NOT "isHidden""#).await?;
             match slugless.into_iter().find(|r| entity_slug(r, prefix) == norm) {
                 Some(r) => r,
                 None => {
                     // Old links to a renamed slug still reach Search and visitors: send them to the new one.
-                    let slugs: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT slug FROM "{table}" WHERE slug <> ''"#))).fetch_all(db).await?;
+                    let slugs: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(r#"SELECT slug FROM "{table}" WHERE slug <> '' AND NOT "isHidden""#))).fetch_all(db).await?;
                     return Ok(match renamed_slug(norm, &slugs) {
                         Some(slug) => Lookup::Redirect(format!("{base}/{slug}")),
                         None => Lookup::NotFound,
@@ -270,7 +288,7 @@ pub fn renamed_slug(old: &str, slugs: &[String]) -> Option<String> {
 /// `getLegalLinksForDeployment`: the first legal app linked to the deployment, with its published documents.
 pub async fn legal_links_for_deployment(db: &Db, deployment_id: &str) -> Value {
     let app: Option<(String, String, String, Option<String>)> = sqlx::query_as(
-        r#"SELECT id, name, slug, "packageName" FROM "LegalApp" WHERE "deploymentId" = $1 ORDER BY "createdAt" ASC LIMIT 1"#,
+        r#"SELECT id, name, slug, "packageName" FROM "LegalApp" WHERE "deploymentId" = $1 AND NOT "isHidden" ORDER BY "createdAt" ASC LIMIT 1"#,
     )
     .bind(deployment_id)
     .fetch_optional(db)
@@ -293,7 +311,7 @@ pub async fn legal_links_for_deployment(db: &Db, deployment_id: &str) -> Value {
 
 /// `getProductPathForDeployment`: `/<legal app slug>` when a legal app is linked to the deployment.
 pub async fn product_path(db: &Db, deployment_id: &str) -> Option<String> {
-    sqlx::query_scalar::<_, String>(r#"SELECT '/' || slug FROM "LegalApp" WHERE "deploymentId" = $1 ORDER BY "createdAt" ASC LIMIT 1"#)
+    sqlx::query_scalar::<_, String>(r#"SELECT '/' || slug FROM "LegalApp" WHERE "deploymentId" = $1 AND NOT "isHidden" ORDER BY "createdAt" ASC LIMIT 1"#)
         .bind(deployment_id)
         .fetch_optional(db)
         .await
@@ -303,7 +321,7 @@ pub async fn product_path(db: &Db, deployment_id: &str) -> Option<String> {
 
 /// `getAppLinksForProject`: every app built from the project, pointing at its product page when it has one.
 pub async fn app_links_for_project(db: &Db, project_id: &str) -> anyhow::Result<Vec<Value>> {
-    let sql = format!(r#"SELECT {} FROM "Deployment" WHERE "projectId" = $1 ORDER BY "displayOrder" ASC"#, row_json("Deployment"));
+    let sql = format!(r#"SELECT {} FROM "Deployment" WHERE "projectId" = $1 AND NOT "isHidden" ORDER BY "displayOrder" ASC"#, row_json("Deployment"));
     let rows = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql))
         .bind(project_id)
         .fetch_all(db)
@@ -327,7 +345,7 @@ pub async fn app_links_for_project(db: &Db, project_id: &str) -> anyhow::Result<
 /// `getProjectLinkForDeployment`: `{ name, href }` of the project an app is built from.
 pub async fn project_link_for_deployment(db: &Db, project_id: Option<&str>) -> Value {
     let Some(pid) = project_id.filter(|p| !p.is_empty()) else { return Value::Null };
-    let sql = format!(r#"SELECT {} FROM "Project" WHERE id = $1"#, row_json("Project"));
+    let sql = format!(r#"SELECT {} FROM "Project" WHERE id = $1 AND NOT "isHidden""#, row_json("Project"));
     let raw: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(pid).fetch_optional(db).await.unwrap_or(None);
     match raw.and_then(|r| serde_json::from_str::<Value>(&r).ok()).map(to_client_row) {
         Some(p) => json!({ "name": p["name"], "href": format!("/projects/{}", entity_slug(&p, "project")) }),

@@ -19,7 +19,7 @@ const LISTS: [(&str, &str, &str); 13] = [
     ("blog", "Blog", r#"ORDER BY "createdAt" DESC"#),
     ("projects", "Project", r#"ORDER BY "displayOrder" ASC"#),
     ("project", "Project", r#"ORDER BY "displayOrder" ASC"#),
-    ("gallery", "Gallery", r#"ORDER BY "order" ASC"#),
+    ("gallery", "Gallery", crate::pages::GALLERY_ORDER),
     ("socials", "Social", ""),
     ("social", "Social", ""),
     ("messages", "ContactMessage", r#"ORDER BY "createdAt" DESC"#),

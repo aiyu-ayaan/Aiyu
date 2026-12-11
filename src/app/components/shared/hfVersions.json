@@ -1,6 +1,6 @@
 {
   "boot": "5ac2061040",
-  "story": "22113c19ef",
+  "story": "a7d01e9fb9",
   "origin": "ab1b8d4601",
   "school": "ee9daaac7b",
   "firstcode": "664cd6a89c",
@@ -9,5 +9,8 @@
   "voice": "da89695cd0",
   "masters": "21d538f5ce",
   "adrosonic": "19a72c586d",
-  "now": "0a7f57525d"
+  "now": "0a7f57525d",
+  "project": "30d33717eb",
+  "note": "39a9948625",
+  "network": "26d1c5f4cd"
 }

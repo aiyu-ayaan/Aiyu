@@ -13,7 +13,7 @@ import {
     FaXmark,
 } from 'react-icons/fa6';
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
-import { Badge, EmptyState, Loading, PageHeader, Panel, Stat } from '@/app/components/admin/ui';
+import { Badge, BulkBar, EmptyState, HiddenSwitch, Loading, PageHeader, Panel, RowCheck, Stat, putJson, useSelection } from '@/app/components/admin/ui';
 import '@/app/styles/admin-projects.css';
 import { platformsOf } from '@/lib/appKinds';
 
@@ -51,7 +51,7 @@ export default function AdminApps() {
 
     const fetchApps = async () => {
         try {
-            const response = await fetch('/api/deployments');
+            const response = await fetch('/api/deployments?all=true');
             const data = await response.json();
             setDeployments(Array.isArray(data) ? data : []);
         } catch (error) {
@@ -84,6 +84,15 @@ export default function AdminApps() {
             }
         } catch (error) {
             console.error('Error deleting app', error);
+        }
+    };
+
+    const setAppHidden = async (deployment, hidden) => {
+        const res = await putJson(`/api/deployments/${deployment._id}`, { isHidden: hidden });
+        if (res.ok) {
+            setDeployments((prev) => prev.map((d) => (d._id === deployment._id ? { ...d, isHidden: hidden } : d)));
+        } else {
+            toast.error(`Failed to ${hidden ? 'hide' : 'show'} ${deployment.name}`);
         }
     };
 
@@ -193,6 +202,8 @@ export default function AdminApps() {
         });
     }, [deployments, searchQuery, statusFilter]);
 
+    const selection = useSelection(filteredDeployments.map((d) => d._id));
+
     return (
         <div className="adm-page">
             <nav
@@ -277,6 +288,15 @@ export default function AdminApps() {
                     </div>
                 </div>
 
+                {!loading && (
+                    <BulkBar
+                        selection={selection}
+                        noun="app"
+                        remove={(id) => fetch(`/api/deployments/${id}`, { method: 'DELETE' })}
+                        setHidden={(id, hidden) => putJson(`/api/deployments/${id}`, { isHidden: hidden })}
+                        onDone={fetchApps}
+                    />
+                )}
                 {loading ? (
                     <Loading label="Loading apps" rows={5} />
                 ) : filteredDeployments.length === 0 ? (
@@ -320,9 +340,10 @@ export default function AdminApps() {
                                     onDrop={(event) => handleDrop(event, index)}
                                     className={`adm-row grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center ${
                                         isDragging ? 'adm-prj-row-dragging' : ''
-                                    } ${isDragTarget ? 'adm-prj-row-over' : ''}`}
+                                    } ${isDragTarget ? 'adm-prj-row-over' : ''} ${deployment.isHidden ? 'adm-hidden-item' : ''}`}
                                 >
                                     <div className="row-span-2 inline-flex items-center gap-1.5 self-start sm:row-span-1">
+                                        <RowCheck selection={selection} id={deployment._id} label={deployment.name} />
                                         <button
                                             type="button"
                                             draggable={!isSavingOrder}
@@ -335,7 +356,7 @@ export default function AdminApps() {
                                         >
                                             <FaGripVertical aria-hidden="true" />
                                         </button>
-                                        <span className="adm-num text-[var(--text-secondary)]">{index + 1}</span>
+                                        <span className="adm-num w-6 text-right text-[var(--text-secondary)]">{index + 1}</span>
                                     </div>
                                     <div className="min-w-0">
                                         <div className="flex min-w-0 items-center gap-3">
@@ -353,6 +374,7 @@ export default function AdminApps() {
                                                 >
                                                     {deployment.name}
                                                 </Link>
+                                                {deployment.isHidden && <Badge tone="warn">Hidden</Badge>}
                                                 <p className="adm-help truncate font-mono">
                                                     {deployment.hostedUrl ||
                                                         (deployment.slug ? `/apps/${deployment.slug}` : '—')}
@@ -382,8 +404,13 @@ export default function AdminApps() {
                                             </Badge>
                                         </div>
                                     </div>
-                                    <div className="col-start-2 flex flex-wrap justify-end gap-1 sm:col-start-3 sm:flex-nowrap">
-                                        {deployment.hostedUrl && (
+                                    <div className="col-start-2 flex flex-wrap items-center justify-end gap-1 sm:col-start-3 sm:flex-nowrap">
+                                        <HiddenSwitch
+                                            hidden={!!deployment.isHidden}
+                                            label={deployment.name}
+                                            onChange={(hidden) => setAppHidden(deployment, hidden)}
+                                        />
+                                        {deployment.hostedUrl ? (
                                             <a
                                                 href={deployment.hostedUrl}
                                                 target="_blank"
@@ -394,6 +421,8 @@ export default function AdminApps() {
                                             >
                                                 <FaArrowUpRightFromSquare aria-hidden="true" />
                                             </a>
+                                        ) : (
+                                            <span aria-hidden="true" className="adm-icon-btn min-h-11 min-w-11 invisible" />
                                         )}
                                         <Link
                                             href={`/admin/apps/${deployment._id}`}

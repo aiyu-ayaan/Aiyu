@@ -38,7 +38,7 @@ pub(crate) const PROJECT: Table = Table {
         ("name", Text), ("slug", Text), ("techStack", List), ("year", Text), ("status", Text), ("projectType", Text),
         ("description", Text), ("codeLink", OptText), ("blogLink", OptText), ("image", OptText), ("displayOrder", Int),
         ("source", Text), ("repoFullName", OptText), ("repoData", OptJson), ("readme", OptText), ("readmeFetchedAt", OptDate),
-        ("syncedAt", OptDate), ("pinnedFields", List), ("createdAt", Date), ("updatedAt", Date),
+        ("syncedAt", OptDate), ("pinnedFields", List), ("isHidden", Bool), ("createdAt", Date), ("updatedAt", Date),
     ],
     created_at: true,
     updated_at: true,
@@ -48,7 +48,7 @@ pub(crate) const DEPLOYMENT: Table = Table {
     columns: &[
         ("name", Text), ("slug", Text), ("techStack", List), ("status", Text), ("appType", Text), ("environment", Text),
         ("hostingProvider", Text), ("description", Text), ("hostedUrl", OptText), ("blogLink", OptText), ("image", OptText),
-        ("displayOrder", Int), ("projectId", OptText), ("platforms", OptJson), ("createdAt", Date), ("updatedAt", Date),
+        ("displayOrder", Int), ("projectId", OptText), ("platforms", OptJson), ("isHidden", Bool), ("createdAt", Date), ("updatedAt", Date),
     ],
     created_at: true,
     updated_at: true,
@@ -57,7 +57,7 @@ pub(crate) const GALLERY: Table = Table {
     name: "Gallery",
     columns: &[
         ("src", Text), ("thumbnail", OptText), ("description", Text), ("width", Int), ("height", Int), ("isPinned", Bool),
-        ("order", Int), ("createdAt", Date),
+        ("order", Int), ("isHidden", Bool), ("createdAt", Date),
     ],
     created_at: true,
     updated_at: false,
@@ -372,8 +372,13 @@ async fn update_entry(state: AppState, id: String, req: Request, entry: &Entry) 
     .await;
     match result {
         Ok(Ok(Some(row))) => {
-            let paths = [entry.path(&row), entry.base.to_string()];
-            crate::indexing::auto(&state, vec![write::ping(&paths, "URL_UPDATED")]);
+            // A hidden entry leaves the site, so its page is reported gone.
+            let pings = if truthy(&row["isHidden"]) {
+                vec![write::ping(&[entry.path(&row)], "URL_DELETED"), write::ping(&[entry.base.to_string()], "URL_UPDATED")]
+            } else {
+                vec![write::ping(&[entry.path(&row), entry.base.to_string()], "URL_UPDATED")]
+            };
+            crate::indexing::auto(&state, pings);
             json_status(StatusCode::OK, row)
         }
         Ok(Ok(None)) => entry.not_found(),

@@ -5,7 +5,8 @@ import {
     FaArrowDown,
     FaArrowUp,
     FaArrowsRotate,
-    FaCheck,
+    FaEye,
+    FaEyeSlash,
     FaFloppyDisk,
     FaPen,
     FaGripVertical,
@@ -19,8 +20,17 @@ import {
 import Image from 'next/image';
 import { heicPreviewUrl, isHeicFile } from '@/utils/heicPreview';
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
-import { Badge, EmptyState, Field, Loading, Panel, Stat } from './ui';
+import { Badge, BulkBar, EmptyState, Field, Loading, Panel, RowCheck, Stat, putJson, useSelection } from './ui';
 import '@/app/styles/admin-showcase.css';
+
+// The server lists pinned photos first, then by `order` (server/src/pages.rs GALLERY_ORDER); the list here must agree.
+export const pinnedFirst = (list) => [...list.filter((i) => i.isPinned), ...list.filter((i) => !i.isPinned)];
+
+/** A new upload takes the first place after the pinned photos, where the server puts it. */
+export const withNewImage = (list, image) => {
+    const at = list.filter((i) => i.isPinned).length;
+    return [...list.slice(0, at), image, ...list.slice(at)];
+};
 
 export default function GalleryManager() {
     const { confirm, toast } = useAdminFeedback();
@@ -41,8 +51,6 @@ export default function GalleryManager() {
     const [savingEdit, setSavingEdit] = useState(false);
 
     // Multi-select state
-    const [selectedImages, setSelectedImages] = useState(new Set());
-    const [deleting, setDeleting] = useState(false);
     const [aiEnabled, setAiEnabled] = useState(false);
 
     // AI Generation State
@@ -77,7 +85,7 @@ export default function GalleryManager() {
 
     const fetchImages = async () => {
         try {
-            const res = await fetch('/api/gallery');
+            const res = await fetch('/api/gallery?all=true');
             const data = await res.json();
             if (data.success) {
                 setImages(data.data);
@@ -265,7 +273,7 @@ export default function GalleryManager() {
 
                 try {
                     const newImage = await uploadSingleFile(fileObj);
-                    setImages(prev => [newImage, ...prev]);
+                    setImages(prev => withNewImage(prev, newImage));
                     successCount++;
                 } catch (error) {
                     failCount++;
@@ -302,11 +310,6 @@ export default function GalleryManager() {
             const data = await res.json();
             if (data.success) {
                 setImages(images.filter(img => img._id !== id));
-                if (selectedImages.has(id)) {
-                    const newSelected = new Set(selectedImages);
-                    newSelected.delete(id);
-                    setSelectedImages(newSelected);
-                }
                 showNotification(true, 'Image deleted');
             } else {
                 showNotification(false, data.error);
@@ -317,72 +320,20 @@ export default function GalleryManager() {
         }
     };
 
-    // --- Bulk Selection & Deletion Logic ---
-    const toggleSelection = (id) => {
-        const newSelected = new Set(selectedImages);
-        if (newSelected.has(id)) {
-            newSelected.delete(id);
-        } else {
-            newSelected.add(id);
-        }
-        setSelectedImages(newSelected);
-    };
+    // --- Pin, Hide, Edit & Order Logic ---
+    const setGalleryHidden = (id, hidden) => putJson('/api/gallery', { id, update: { isHidden: hidden } });
 
-    const selectAll = () => {
-        if (selectedImages.size === images.length) {
-            setSelectedImages(new Set());
+    const toggleHidden = async (image) => {
+        const hidden = !image.isHidden;
+        const res = await setGalleryHidden(image._id, hidden);
+        if (res.ok) {
+            setImages((prev) => prev.map((img) => (img._id === image._id ? { ...img, isHidden: hidden } : img)));
+            showNotification(true, hidden ? 'Photo hidden from the gallery' : 'Photo shown in the gallery');
         } else {
-            const allIds = new Set(images.map(img => img._id));
-            setSelectedImages(allIds);
+            showNotification(false, 'Failed to update photo');
         }
     };
 
-    const handleBulkDelete = async () => {
-        const count = selectedImages.size;
-        if (count === 0) return;
-
-        if (!(await confirm({
-            title: `Delete ${count} images?`,
-            message: 'Are you sure you want to delete these images? This action cannot be undone.',
-            confirmText: 'Delete',
-            danger: true,
-        }))) return;
-
-        setDeleting(true);
-        let deletedCount = 0;
-        let failCount = 0;
-
-        const idsToDelete = Array.from(selectedImages);
-
-        for (const id of idsToDelete) {
-            try {
-                const res = await fetch(`/api/gallery?id=${id}`, {
-                    method: 'DELETE',
-                });
-                const data = await res.json();
-
-                if (data.success) {
-                    deletedCount++;
-                    setImages(prev => prev.filter(img => img._id !== id));
-                } else {
-                    failCount++;
-                }
-            } catch {
-                failCount++;
-            }
-        }
-
-        setSelectedImages(new Set());
-        setDeleting(false);
-
-        if (deletedCount > 0) {
-            showNotification(true, `Deleted ${deletedCount} image${deletedCount === 1 ? '' : 's'}${failCount > 0 ? `. Failed: ${failCount}` : ''}`);
-        } else {
-            showNotification(false, 'Failed to delete images.');
-        }
-    };
-
-    // --- Pin, Edit & Order Logic ---
     const togglePin = async (id, currentStatus) => {
         try {
             const res = await fetch(`/api/gallery`, {
@@ -451,7 +402,8 @@ export default function GalleryManager() {
         e.preventDefault();
     };
 
-    const persistImageOrder = async (orderedImages) => {
+    const persistImageOrder = async (moved) => {
+        const orderedImages = pinnedFirst(moved);
         setImages(orderedImages);
         setIsSavingOrder(true);
         try {
@@ -563,6 +515,7 @@ export default function GalleryManager() {
             });
     }, [images, searchQuery, filterMode]);
     const canReorder = filterMode === 'all' && !searchQuery.trim();
+    const selection = useSelection(visibleImages.map(({ image }) => image._id));
 
     return (
         <div className="adm-sc-root space-y-6">
@@ -830,22 +783,6 @@ export default function GalleryManager() {
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         {isSavingOrder && <Badge tone="info">Saving order…</Badge>}
-                        {images.length > 0 && (
-                            <button type="button" onClick={selectAll} className="adm-btn">
-                                {selectedImages.size === images.length ? 'Deselect all' : 'Select all'}
-                            </button>
-                        )}
-                        {selectedImages.size > 0 && (
-                            <button
-                                type="button"
-                                onClick={handleBulkDelete}
-                                disabled={deleting}
-                                className="adm-btn adm-btn-danger"
-                            >
-                                {deleting ? <FaSpinner className="animate-spin" aria-hidden="true" /> : <FaTrash aria-hidden="true" />}
-                                Delete selected ({selectedImages.size})
-                            </button>
-                        )}
                     </div>
                 }
             >
@@ -881,6 +818,16 @@ export default function GalleryManager() {
                         </div>
                     </div>
 
+                    {!loading && (
+                        <BulkBar
+                            selection={selection}
+                            noun="photo"
+                            className="rounded-[10px] border border-[var(--hairline)]"
+                            remove={(id) => fetch(`/api/gallery?id=${id}`, { method: 'DELETE' })}
+                            setHidden={setGalleryHidden}
+                            onDone={fetchImages}
+                        />
+                    )}
                     {loading ? (
                         <Loading label="Loading gallery photos" rows={4} />
                     ) : visibleImages.length === 0 ? (
@@ -895,7 +842,7 @@ export default function GalleryManager() {
                     ) : (
                         <div className="adm-sc-gallery">
                             {visibleImages.map(({ image, idx }) => {
-                                const isSelected = selectedImages.has(image._id);
+                                const isSelected = selection.has(image._id);
                                 const isBeingDragged = draggedItemIdx === idx;
                                 const isDragOver = dragOverItemIdx === idx && !isBeingDragged;
 
@@ -908,122 +855,119 @@ export default function GalleryManager() {
                                         data-selected={isSelected}
                                         data-dragging={isBeingDragged}
                                         data-drag-over={isDragOver}
-                                        className="adm-sc-photo"
+                                        className={`adm-sc-photo ${image.isHidden ? 'adm-hidden-item' : ''}`}
                                     >
-                                        <button
-                                            type="button"
-                                            onClick={() => toggleSelection(image._id)}
-                                            aria-pressed={isSelected}
-                                            aria-label={`${isSelected ? 'Deselect' : 'Select'} ${image.description || 'photo'}`}
-                                            className="adm-sc-photo-media cursor-pointer border-0 p-0 text-left"
-                                        >
-                                            <Image
-                                                src={image.thumbnail || image.src}
-                                                alt={image.description || 'Gallery photo'}
-                                                fill
-                                                sizes="(max-width: 768px) 100vw, (max-width: 1280px) 33vw, 20vw"
-                                                unoptimized
-                                                className="object-cover"
-                                            />
-                                            <span className="absolute left-2 top-2 flex flex-wrap gap-1">
+                                        <div className="relative">
+                                            <button
+                                                type="button"
+                                                onClick={() => selection.toggle(image._id)}
+                                                aria-pressed={isSelected}
+                                                aria-label={`${isSelected ? 'Deselect' : 'Select'} ${image.description || 'photo'}`}
+                                                className="adm-sc-photo-media cursor-pointer border-0 p-0 text-left"
+                                            >
+                                                <Image
+                                                    src={image.thumbnail || image.src}
+                                                    alt={image.description || 'Gallery photo'}
+                                                    fill
+                                                    sizes="(max-width: 768px) 100vw, (max-width: 1280px) 33vw, 20vw"
+                                                    unoptimized
+                                                    className="object-cover"
+                                                />
+                                            </button>
+                                            <span className="adm-sc-photo-check">
+                                                <RowCheck selection={selection} id={image._id} label={image.description || 'photo'} />
+                                            </span>
+                                            <span className="adm-sc-photo-badges">
                                                 {image.isPinned && <Badge tone="info">Pinned</Badge>}
+                                                {image.isHidden && <Badge tone="warn">Hidden</Badge>}
                                                 {!image.thumbnail && <Badge tone="warn">Raw</Badge>}
                                             </span>
-                                        </button>
+                                            <div className="adm-sc-photo-order" role="group" aria-label="Reorder photo">
+                                                <button
+                                                    type="button"
+                                                    draggable={canReorder}
+                                                    onDragStart={(e) => handleDragStartItem(e, idx)}
+                                                    disabled={!canReorder || isSavingOrder}
+                                                    className="adm-sc-act adm-sc-drag"
+                                                    title={canReorder ? 'Drag to reorder' : 'Clear search and filters to reorder'}
+                                                    aria-label={
+                                                        canReorder
+                                                            ? `Drag ${image.description || 'photo'} to reorder`
+                                                            : 'Clear search and filters to reorder'
+                                                    }
+                                                >
+                                                    <FaGripVertical aria-hidden="true" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => moveImage(idx, -1)}
+                                                    disabled={!canReorder || idx === 0 || isSavingOrder}
+                                                    className="adm-sc-act"
+                                                    title="Move photo up"
+                                                    aria-label={`Move ${image.description || 'photo'} up`}
+                                                >
+                                                    <FaArrowUp aria-hidden="true" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => moveImage(idx, 1)}
+                                                    disabled={!canReorder || idx === images.length - 1 || isSavingOrder}
+                                                    className="adm-sc-act"
+                                                    title="Move photo down"
+                                                    aria-label={`Move ${image.description || 'photo'} down`}
+                                                >
+                                                    <FaArrowDown aria-hidden="true" />
+                                                </button>
+                                            </div>
+                                        </div>
 
                                         <div className="adm-sc-photo-foot">
-                                            <p
-                                                className="line-clamp-2 text-xs text-[var(--text-primary)]"
-                                                title={image.description}
-                                            >
+                                            <p className="line-clamp-2 min-h-[2lh] text-xs text-[var(--text-primary)]" title={image.description}>
                                                 {image.description || 'No description'}
                                             </p>
-                                            <div className="flex flex-wrap items-center justify-between gap-1 pt-1">
-                                                <span className="adm-num adm-help">
-                                                    {image.createdAt ? new Date(image.createdAt).toLocaleDateString() : ''}
-                                                </span>
-                                                <div className="flex flex-wrap justify-end gap-0.5">
-                                                    <button
-                                                        type="button"
-                                                        draggable={canReorder}
-                                                        onDragStart={(e) => handleDragStartItem(e, idx)}
-                                                        disabled={!canReorder || isSavingOrder}
-                                                        className="adm-icon-btn adm-sc-drag"
-                                                        title={canReorder ? 'Drag to reorder' : 'Clear search and filters to reorder'}
-                                                        aria-label={
-                                                            canReorder
-                                                                ? `Drag ${image.description || 'photo'} to reorder`
-                                                                : 'Clear search and filters to reorder'
-                                                        }
-                                                    >
-                                                        <FaGripVertical aria-hidden="true" />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => moveImage(idx, -1)}
-                                                        disabled={!canReorder || idx === 0 || isSavingOrder}
-                                                        className="adm-icon-btn"
-                                                        title="Move photo up"
-                                                        aria-label={`Move ${image.description || 'photo'} up`}
-                                                    >
-                                                        <FaArrowUp aria-hidden="true" />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => moveImage(idx, 1)}
-                                                        disabled={!canReorder || idx === images.length - 1 || isSavingOrder}
-                                                        className="adm-icon-btn"
-                                                        title="Move photo down"
-                                                        aria-label={`Move ${image.description || 'photo'} down`}
-                                                    >
-                                                        <FaArrowDown aria-hidden="true" />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => toggleSelection(image._id)}
-                                                        className="adm-icon-btn"
-                                                        aria-pressed={isSelected}
-                                                        title={isSelected ? 'Deselect photo' : 'Select photo'}
-                                                        aria-label={isSelected ? 'Deselect photo' : 'Select photo'}
-                                                    >
-                                                        <FaCheck
-                                                            className={isSelected ? 'text-[var(--adm-accent-ink)]' : 'opacity-40'}
-                                                            aria-hidden="true"
-                                                        />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => togglePin(image._id, image.isPinned)}
-                                                        className="adm-icon-btn"
-                                                        aria-pressed={!!image.isPinned}
-                                                        title={image.isPinned ? 'Unpin from top' : 'Pin to top'}
-                                                        aria-label={image.isPinned ? 'Unpin from top' : 'Pin to top'}
-                                                    >
-                                                        <FaThumbtack
-                                                            className={image.isPinned ? 'text-[var(--adm-accent-ink)]' : ''}
-                                                            aria-hidden="true"
-                                                        />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openEditDialog(image)}
-                                                        className="adm-icon-btn"
-                                                        title="Edit caption"
-                                                        aria-label="Edit caption"
-                                                    >
-                                                        <FaPen aria-hidden="true" />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleDelete(image._id)}
-                                                        className="adm-icon-btn"
-                                                        title="Delete photo"
-                                                        aria-label="Delete photo"
-                                                    >
-                                                        <FaTrash aria-hidden="true" />
-                                                    </button>
-                                                </div>
-                                            </div>
+                                            <span className="adm-num adm-help">
+                                                {image.createdAt ? new Date(image.createdAt).toLocaleDateString() : ''}
+                                            </span>
+                                        </div>
+                                        <div className="adm-sc-photo-actions">
+                                            <button
+                                                type="button"
+                                                onClick={() => togglePin(image._id, image.isPinned)}
+                                                className="adm-sc-act"
+                                                aria-pressed={!!image.isPinned}
+                                                title={image.isPinned ? 'Unpin from top' : 'Pin to top'}
+                                                aria-label={image.isPinned ? 'Unpin from top' : 'Pin to top'}
+                                            >
+                                                <FaThumbtack className={image.isPinned ? 'text-[var(--adm-accent-ink)]' : ''} aria-hidden="true" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleHidden(image)}
+                                                className="adm-sc-act"
+                                                aria-pressed={!!image.isHidden}
+                                                title={image.isHidden ? 'Show in gallery' : 'Hide from gallery'}
+                                                aria-label={image.isHidden ? 'Show in gallery' : 'Hide from gallery'}
+                                            >
+                                                {image.isHidden ? <FaEyeSlash className="text-[var(--adm-warn-ink)]" aria-hidden="true" /> : <FaEye aria-hidden="true" />}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => openEditDialog(image)}
+                                                className="adm-sc-act"
+                                                title="Edit caption"
+                                                aria-label="Edit caption"
+                                            >
+                                                <FaPen aria-hidden="true" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDelete(image._id)}
+                                                className="adm-sc-act adm-sc-act-danger"
+                                                title="Delete photo"
+                                                aria-label="Delete photo"
+                                            >
+                                                <FaTrash aria-hidden="true" />
+                                            </button>
                                         </div>
                                     </article>
                                 );

@@ -13,16 +13,18 @@ import {
     FaPen,
     FaXmark,
 } from 'react-icons/fa6';
-import { PageHeader, Panel, Stat, Badge, EmptyState, Loading } from '@/app/components/admin/ui';
+import { PageHeader, Panel, Stat, Badge, BulkBar, EmptyState, HiddenSwitch, Loading, RowCheck, putJson, useSelection } from '@/app/components/admin/ui';
+import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
 import '@/app/styles/admin-blogs.css';
 
 export default function AdminLegalPage() {
+    const { toast } = useAdminFeedback();
     const [apps, setApps] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
 
-    useEffect(() => {
+    const load = () =>
         fetch('/api/legal/apps')
             .then(async (r) => {
                 const data = await r.json();
@@ -31,7 +33,19 @@ export default function AdminLegalPage() {
             })
             .catch((e) => setError(e.message))
             .finally(() => setLoading(false));
+
+    useEffect(() => {
+        load();
     }, []);
+
+    const setAppHidden = async (app, hidden) => {
+        const res = await putJson(`/api/legal/apps/${app._id}`, { isHidden: hidden });
+        if (res.ok) {
+            setApps((prev) => prev.map((a) => (a._id === app._id ? { ...a, isHidden: hidden } : a)));
+        } else {
+            toast.error(`Failed to ${hidden ? 'hide' : 'show'} ${app.name}`);
+        }
+    };
 
     const stats = useMemo(() => {
         let totalDocs = 0;
@@ -62,6 +76,8 @@ export default function AdminLegalPage() {
             return name.includes(q) || slug.includes(q) || pkg.includes(q) || docs.includes(q);
         });
     }, [apps, searchQuery]);
+
+    const selection = useSelection(filteredApps.map((a) => a._id));
 
     return (
         <div className="adm-page">
@@ -124,6 +140,15 @@ export default function AdminLegalPage() {
                     </div>
                 )}
 
+                {!loading && (
+                    <BulkBar
+                        selection={selection}
+                        noun="legal app"
+                        remove={(id) => fetch(`/api/legal/apps/${id}`, { method: 'DELETE' })}
+                        setHidden={(id, hidden) => putJson(`/api/legal/apps/${id}`, { isHidden: hidden })}
+                        onDone={load}
+                    />
+                )}
                 {loading ? (
                     <Loading label="Loading legal applications" rows={4} />
                 ) : filteredApps.length === 0 ? (
@@ -152,8 +177,9 @@ export default function AdminLegalPage() {
                             const docs = Array.isArray(app.documents) ? app.documents : [];
                             const published = docs.filter((d) => d.published).length;
                             return (
-                                <li key={app._id} className="adm-row flex-wrap justify-between gap-4 py-3.5">
+                                <li key={app._id} className={`adm-row flex-wrap justify-between gap-4 py-3.5 ${app.isHidden ? 'adm-hidden-item' : ''}`}>
                                     <div className="flex items-start gap-3 min-w-0 flex-1 basis-64">
+                                        <RowCheck selection={selection} id={app._id} label={app.name} />
                                         <div className="adm-thumb mt-0.5" aria-hidden="true">
                                             <FaShieldHalved className="w-4 h-4" />
                                         </div>
@@ -169,6 +195,7 @@ export default function AdminLegalPage() {
                                                 <Badge tone={published > 0 ? 'ok' : 'warn'}>
                                                     {published}/{docs.length} live
                                                 </Badge>
+                                                {app.isHidden && <Badge tone="warn">Hidden</Badge>}
                                             </div>
 
                                             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
@@ -210,6 +237,7 @@ export default function AdminLegalPage() {
                                     </div>
 
                                     <div className="flex items-center gap-1.5 shrink-0">
+                                        <HiddenSwitch hidden={!!app.isHidden} label={app.name} onChange={(hidden) => setAppHidden(app, hidden)} />
                                         <a
                                             href={`/${app.slug}`}
                                             target="_blank"

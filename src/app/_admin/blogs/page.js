@@ -16,7 +16,7 @@ import {
     FaXmark,
 } from 'react-icons/fa6';
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
-import { PageHeader, Panel, Stat, Badge, EmptyState, Loading } from '@/app/components/admin/ui';
+import { PageHeader, Panel, Stat, Badge, BulkBar, EmptyState, Loading, RowCheck, putJson, useSelection } from '@/app/components/admin/ui';
 import '@/app/styles/admin-blogs.css';
 
 function formatBlogTimestamp(blog) {
@@ -202,6 +202,10 @@ export default function AdminBlogsPage() {
     const ceasedCount = counts.ceased;
     const activeCount = counts.active;
 
+    // shortcut: select all covers the posts loaded so far (the list pages in as you scroll), not every post.
+    const selection = useSelection(sortedBlogs.map((b) => b._id));
+    const reload = () => (page === 1 ? fetchBlogs(1, filterTab, sortConfig) : setPage(1));
+
     return (
         <div className="adm-page">
             <PageHeader
@@ -340,6 +344,17 @@ export default function AdminBlogsPage() {
                     </div>
                 </div>
 
+                {hasLoadedOnce && (
+                    <BulkBar
+                        selection={selection}
+                        noun="post"
+                        remove={(id) => fetch(`/api/blogs/${id}`, { method: 'DELETE' })}
+                        setHidden={(id, hidden) => putJson(`/api/blogs/${id}`, { published: !hidden })}
+                        hideLabel="Unpublish"
+                        showLabel="Publish"
+                        onDone={reload}
+                    />
+                )}
                 {loading && !hasLoadedOnce ? (
                     <Loading label="Loading blog posts" rows={6} />
                 ) : sortedBlogs.length === 0 ? (
@@ -372,6 +387,7 @@ export default function AdminBlogsPage() {
                                 return (
                                     <li key={blog._id} className="adm-row flex-wrap justify-between gap-3 py-3.5">
                                         <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
+                                            <RowCheck selection={selection} id={blog._id} label={blog.title} />
                                             <div className="adm-thumb mt-0.5" aria-hidden="true">
                                                 {blog.image ? (
                                                     <img src={blog.image} alt="" loading="lazy" />
