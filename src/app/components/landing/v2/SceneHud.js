@@ -3,19 +3,9 @@
 import React, { useRef } from 'react';
 import { gsap, ScrollTrigger, useGSAP } from './gsap3d';
 import { motionDisabled } from './motion';
-import { LIFE_STORY } from '../../../data/lifeStory';
+import { HOME_CHAPTERS } from './homeChapters';
 
-// Home chapters after the film, in page order: the life story first (ids
-// are its chapter sections), then the lazy-section wrappers.
-const CHAPTERS = [
-    ...LIFE_STORY.map((chapter) => ({ id: `story-${chapter.id}`, label: chapter.label, accent: chapter.accent })),
-    { id: 'v2-snapshot', label: 'system', accent: 'var(--status-success)' },
-    { id: 'v2-status', label: 'status', accent: 'var(--accent-purple)' },
-    { id: 'v2-projects', label: 'projects', accent: 'var(--accent-cyan)' },
-    { id: 'v2-blogs', label: 'notes', accent: 'var(--accent-purple)' },
-    { id: 'v2-network', label: 'network', accent: 'var(--accent-orange)' },
-    { id: 'v2-continue', label: 'continue', accent: 'var(--accent-pink)' },
-];
+const CHAPTERS = HOME_CHAPTERS;
 
 // One "second" of timecode per viewport scrolled, 24 frames each — the same
 // readout the story film shows, so the page feels like the film running on.
