@@ -24,15 +24,10 @@ export function activeIndex(tops, line) {
     return -1;
 }
 
-/**
- * SVG path of a wire from the rail dot `a` to an anchor `b`: a cubic that
- * leaves the dot level and arrives level, so a fan of wires peels off the
- * rail and settles into each card like the reference's cable drawing.
- */
-export function wirePath(a, b) {
-    const dx = Math.max(40, Math.abs(b.x - a.x) * 0.5);
+/** SVG path of a straight ray from the rail dot `a` to a title marker `b`. */
+export function rayPath(a, b) {
     const r = (n) => Math.round(n * 10) / 10;
-    return `M${r(a.x)} ${r(a.y)}C${r(a.x + dx)} ${r(a.y)} ${r(b.x - dx)} ${r(b.y)} ${r(b.x)} ${r(b.y)}`;
+    return `M${r(a.x)} ${r(a.y)}L${r(b.x)} ${r(b.y)}`;
 }
 
 /** Ruler label for a length in page px: `1.2 m`. */

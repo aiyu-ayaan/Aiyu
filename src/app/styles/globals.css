@@ -1469,7 +1469,7 @@ html[data-perf="lite"] .boot2-ghost {
   background-color: var(--ws-accent, var(--accent-cyan));
 }
 
-/* Home section rail: hairline wires from the active chapter dot, two pulses
+/* Home section rail: straight hairline rays from the active chapter dot, two pulses
    running down each (wire.alpha .2, width .75, 4 s loop, as measured). */
 .section-rail-wires .rail-wire {
   fill: none;
@@ -1487,7 +1487,7 @@ html[data-perf="lite"] .boot2-ghost {
   animation: rail-pulse 4s linear infinite;
 }
 .section-rail-wires .rail-pulse-2 { animation-delay: -2s; }
-.section-rail-wires circle {
+.section-rail-wires rect {
   fill: var(--bg-primary);
   stroke: currentColor;
   stroke-width: 1;

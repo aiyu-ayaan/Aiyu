@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { activeIndex, wirePath, perspectiveFor, groundLean, metres, layoutSlabs, slabAt, follow } from './flythroughMath';
+import { activeIndex, rayPath, perspectiveFor, groundLean, metres, layoutSlabs, slabAt, follow } from './flythroughMath';
 
 describe('flythroughMath', () => {
     it('picks the last section whose top crossed the line', () => {
@@ -9,10 +9,8 @@ describe('flythroughMath', () => {
         expect(activeIndex([], 300)).toBe(-1);
     });
 
-    it('draws a level-in, level-out cubic between the points', () => {
-        expect(wirePath({ x: 10, y: 20 }, { x: 410, y: 220 })).toBe('M10 20C210 20 210 220 410 220');
-        // Short hops keep a minimum curl so the wire still reads as a cable.
-        expect(wirePath({ x: 0, y: 0 }, { x: 20, y: 50 })).toBe('M0 0C40 0 -20 50 20 50');
+    it('draws a straight ray to a title marker', () => {
+        expect(rayPath({ x: 120.04, y: 372 }, { x: 668, y: 776.56 })).toBe('M120 372L668 776.6');
     });
 
     it('turns a field of view into a CSS perspective', () => {

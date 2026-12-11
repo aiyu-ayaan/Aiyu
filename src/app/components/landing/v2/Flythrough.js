@@ -8,7 +8,7 @@ import { motionDisabled } from './motion';
 import { LIFE_STORY } from '../../../data/lifeStory';
 import HyperFramesStage from '../../shared/HyperFramesStage';
 import { otherSites } from '@/lib/sites';
-import { CAMERA, PX_PER_METRE, clamp, follow, groundLean, layoutSlabs, metres, perspectiveFor, slabAt, wirePath } from './flythroughMath';
+import { CAMERA, PX_PER_METRE, clamp, follow, groundLean, layoutSlabs, metres, perspectiveFor, slabAt, rayPath } from './flythroughMath';
 
 const SLAB_W = 1100;
 const GAP = 340;
@@ -227,11 +227,11 @@ export default function Flythrough({ data, startId, onClose }) {
                 const from = { x: d.left + d.width / 2, y: d.top + d.height / 2 };
                 const ends = [{ x: r.left, y: r.top + 4 }, { x: r.left + r.width * 0.5, y: r.top + 4 }, { x: r.left + 6, y: r.top + r.height * 0.5 }];
                 svg.querySelectorAll('g').forEach((g, i) => {
-                    const path = wirePath(from, ends[i]);
+                    const path = rayPath(from, ends[i]);
                     g.querySelectorAll('path').forEach((p) => p.setAttribute('d', path));
-                    const c = g.querySelector('circle');
-                    c.setAttribute('cx', String(ends[i].x));
-                    c.setAttribute('cy', String(ends[i].y));
+                    const m = g.querySelector('rect');
+                    m.setAttribute('x', String(ends[i].x - 2.5));
+                    m.setAttribute('y', String(ends[i].y - 2.5));
                 });
             };
             gsap.ticker.add(tick);
@@ -375,7 +375,7 @@ export default function Flythrough({ data, startId, onClose }) {
                         <path className="rail-wire" />
                         <path className="rail-pulse" pathLength="1000" />
                         <path className="rail-pulse rail-pulse-2" pathLength="1000" />
-                        <circle r="2.5" />
+                        <rect width="5" height="5" />
                     </g>
                 ))}
             </svg>
