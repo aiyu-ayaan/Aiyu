@@ -8,6 +8,7 @@ import V2MissionControl from '@/app/components/landing/v2/V2MissionControl';
 import V2LazySections from '@/app/components/landing/v2/V2LazySections';
 import V2ScrollProgress from '@/app/components/landing/v2/V2ScrollProgress';
 import SceneHud from '@/app/components/landing/v2/SceneHud';
+import SectionRail from '@/app/components/landing/v2/SectionRail';
 import { navShows } from '@/app/components/landing/v2/V2Header';
 import ViewportLazySection from '@/app/components/shared/ViewportLazySection';
 import { usePageData } from '../pageData';
@@ -46,6 +47,7 @@ export default function HomePage() {
     <div className="relative overflow-x-clip">
       <V2ScrollProgress />
       <SceneHud />
+      <SectionRail />
       <V2Hero data={home} counts={{ projects: projects.length, skills: skills.length, blogs: blogs.length }} />
       <V2LifeStory name={home?.name || 'Ayaan'} />
       <StoryPlayer skipTo="v2-snapshot" />

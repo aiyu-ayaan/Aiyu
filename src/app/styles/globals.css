@@ -1468,3 +1468,34 @@ html[data-perf="lite"] .boot2-ghost {
 .ws-tab[data-active="true"] {
   background-color: var(--ws-accent, var(--accent-cyan));
 }
+
+/* Home section rail: hairline wires from the active chapter dot, two pulses
+   running down each (wire.alpha .2, width .75, 4 s loop, as measured). */
+.section-rail-wires .rail-wire {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.35;
+  stroke-width: 0.75;
+}
+.section-rail-wires .rail-pulse {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-dasharray: 24 976;
+  stroke-dashoffset: 1000;
+  animation: rail-pulse 4s linear infinite;
+}
+.section-rail-wires .rail-pulse-2 { animation-delay: -2s; }
+.section-rail-wires circle {
+  fill: var(--bg-primary);
+  stroke: currentColor;
+  stroke-width: 1;
+}
+.section-rail-wires.is-still .rail-pulse { display: none; }
+@keyframes rail-pulse {
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .section-rail-wires .rail-pulse { display: none; }
+}
