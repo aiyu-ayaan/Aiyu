@@ -26,8 +26,8 @@ import { createHash } from 'node:crypto';
 const root = process.cwd();
 const SRC = path.join(root, 'hyperframes');
 const OUT = path.join(root, 'public', 'hf');
-// boot + the hero film, the life-story chapters in page order, then the per-project film.
-const COMPOSITIONS = ['boot', 'story', 'origin', 'school', 'firstcode', 'college', 'bitapp', 'voice', 'masters', 'adrosonic', 'now', 'project'];
+// boot + the hero film, the life-story chapters in page order, then the per-project and per-post films.
+const COMPOSITIONS = ['boot', 'story', 'origin', 'school', 'firstcode', 'college', 'bitapp', 'voice', 'masters', 'adrosonic', 'now', 'project', 'note'];
 
 const VENDOR = [
     ['node_modules/gsap/dist/gsap.min.js', 'gsap.min.js'],

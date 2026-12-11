@@ -2,109 +2,109 @@
 
 import React, { useMemo, useRef } from 'react';
 import Link from 'next/link';
-import { FaArrowRight } from 'react-icons/fa';
-import { getReadTime } from '../../blogs/blogUtils';
+import { getReadTime, stripMarkdown } from '../../blogs/blogUtils';
 import { getBlogPath } from '@/lib/publicPaths';
 import useDevicePerformance from '../../../hooks/useDevicePerformance';
 import { useV2Fx } from './gsap3d';
 import SceneBackdrop from './SceneBackdrop';
+import StoryChapter from './StoryChapter';
 import TermHead from './TermHead';
 import { v2PublicPath } from '@/lib/siteVersion';
 
-const ROW_ACCENTS = ['var(--accent-pink)', 'var(--accent-cyan)', 'var(--accent-purple)'];
+const SHOWN = 3;
+const ACCENTS = ['var(--accent-purple)', 'var(--accent-pink)', 'var(--accent-cyan)'];
+// The `note` film: 6.5 s, the date lands in its first second.
+const FILM = { film: 'note', duration: 6.5, introEnd: 1, pace: 22 };
+
+const clip = (text, max) => {
+  const value = String(text || '').replace(/\s+/g, ' ').trim();
+  return value.length > max ? `${value.slice(0, max - 1).trim()}…` : value;
+};
+
+const postTime = (blog) => new Date(blog?.createdAt || blog?.date || 0).getTime();
+
+function toScene(blog, index, total, config) {
+  const date = new Date(blog?.date || blog?.createdAt);
+  const valid = !Number.isNaN(date.getTime());
+  const excerpt = blog?.excerpt || stripMarkdown(blog?.content);
+  const read = blog?.readTime || getReadTime(blog?.content);
+  const slug = blog?.slug || blog?._id;
+  return {
+    chapter: {
+      ...FILM,
+      id: `note-${slug}`,
+      label: blog?.title,
+      eyebrow: `Notes · ${read}`,
+      when: valid ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'note',
+      title: blog?.title,
+      body: clip(excerpt, 220),
+      accent: ACCENTS[index % ACCENTS.length],
+      link: { href: v2PublicPath(config, getBlogPath(blog)), label: 'read note' },
+    },
+    params: {
+      title: clip(blog?.title, 90),
+      excerpt: clip(excerpt, 200),
+      day: valid ? String(date.getDate()) : '',
+      month: valid ? date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '',
+      read,
+      tags: (Array.isArray(blog?.tags) ? blog.tags : []).slice(0, 4).map((t) => clip(t, 20)).join('|'),
+      slug: clip(slug, 36),
+      i: index + 1,
+      n: total,
+      next: index + 1 < total ? 'next note' : 'all notes below',
+    },
+  };
+}
 
 /**
- * Chapter 07 — Writing as an editorial index. Each post is a ledger row:
- * mono date column, the title in display type, read time as an annotation.
- * Rows hinge in from alternating edges and the title slides on hover.
- * Same content and links as the v1 section.
+ * Home chapter: the latest notes, told like the rest of the story. A shell
+ * prompt opens the chapter, then each post is a pinned, scroll-scrubbed
+ * HyperFrames scene (the one `note` film, fed that post's title, date,
+ * excerpt and tags). Home leaves the chapter out when there are no posts or
+ * the header hides blogs, so this only renders with something to show.
  */
 const V2Blogs = ({ blogs, config }) => {
-  const sectionRef = useRef(null);
+  const introRef = useRef(null);
   const { prefersReducedMotion } = useDevicePerformance();
+  useV2Fx(introRef, { reducedMotion: prefersReducedMotion });
 
-  const sortedBlogs = useMemo(() => {
-    const safeBlogs = Array.isArray(blogs) ? blogs : [];
-    return [...safeBlogs].sort((a, b) => new Date(b?.createdAt || b?.date || 0) - new Date(a?.createdAt || a?.date || 0));
-  }, [blogs]);
+  const scenes = useMemo(() => {
+    const recent = (Array.isArray(blogs) ? [...blogs] : []).sort((a, b) => postTime(b) - postTime(a)).slice(0, SHOWN);
+    return recent.map((blog, index) => toScene(blog, index, recent.length, config));
+  }, [blogs, config]);
 
-  const recentBlogs = sortedBlogs.slice(0, 3);
-
-  useV2Fx(sectionRef, { reducedMotion: prefersReducedMotion });
-
-  if (recentBlogs.length === 0) return null;
+  if (scenes.length === 0) return null;
 
   return (
-    <section
-      ref={sectionRef}
-      className="relative isolate overflow-hidden py-20 sm:py-28"
-      style={{ borderTop: '1px solid var(--hairline)' }}
-    >
+    <section className="relative" style={{ borderTop: '1px solid var(--hairline)' }}>
+      <div ref={introRef} className="relative isolate overflow-hidden pt-20 pb-12 sm:pt-28 sm:pb-16">
         <SceneBackdrop accent="var(--accent-purple)" side="right" />
-      <div className="mx-auto w-full max-w-7xl px-6 lg:px-10">
-        <TermHead
-          path="~/notes"
-          command="ls -t | head -3"
-          title="Notes from the workbench."
-          kicker="Practical notes, tutorials, and reflections from projects and day-to-day engineering."
-          accent="var(--accent-purple)"
-        />
-
-        <div style={{ borderTop: '1px solid var(--hairline)', perspective: '1600px' }}>
-          {recentBlogs.map((blog, index) => {
-            const accent = ROW_ACCENTS[index % ROW_ACCENTS.length];
-            const blogPath = v2PublicPath(config, getBlogPath(blog));
-            const previewText = String(blog?.content || '').replace(/[#[\]*`_]/g, '').trim();
-            const displayText = previewText.length > 140 ? `${previewText.slice(0, 140)}...` : previewText;
-            const dateLabel = new Date(blog?.date || blog?.createdAt).toLocaleDateString('en-US', {
-              year: 'numeric',
-              month: 'short',
-              day: 'numeric',
-            });
-
-            return (
-              <Link
-                key={blog?._id || `${blog?.title}-${index}`}
-                href={blogPath}
-                data-v2={index % 2 === 0 ? 'door-left' : 'door-right'}
-                className="group grid grid-cols-12 items-baseline gap-4 py-8 sm:py-10"
-                style={{ borderBottom: '1px solid var(--hairline)' }}
-              >
-                <span className="col-span-12 font-mono text-xs sm:col-span-2 sm:text-sm" style={{ color: 'var(--text-muted)' }}>
-                  {dateLabel}
-                  <span className="mt-1 block" style={{ color: accent }}>
-                    {blog?.readTime || getReadTime(blog?.content)}
-                  </span>
-                </span>
-
-                <span className="col-span-11 sm:col-span-9">
-                  <span
-                    className="block text-2xl font-bold leading-tight tracking-tight transition-transform duration-300 group-hover:translate-x-2 sm:text-4xl"
-                    style={{ color: 'var(--text-bright)' }}
-                  >
-                    {blog?.title}
-                  </span>
-                  <span className="mt-3 block max-w-2xl text-sm leading-relaxed sm:text-base" style={{ color: 'var(--text-tertiary)' }}>
-                    {displayText || 'Open this article to read the full write-up.'}
-                  </span>
-                </span>
-
-                <span className="col-span-1 hidden justify-self-end sm:block" aria-hidden="true">
-                  <FaArrowRight
-                    className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1.5"
-                    style={{ color: accent }}
-                  />
-                </span>
-              </Link>
-            );
-          })}
+        <div className="mx-auto w-full max-w-7xl px-6 lg:px-10">
+          <TermHead
+            path="~/notes"
+            command={`ls -t | head -${scenes.length}`}
+            title="Notes from the workbench."
+            kicker="Practical notes, tutorials, and reflections from projects and day-to-day engineering."
+            accent="var(--accent-purple)"
+          />
         </div>
+      </div>
 
-        <p data-v2="rise" className="mt-12 font-mono text-sm">
-          <Link href={v2PublicPath(config, '/blogs')} className="underline-offset-4 hover:underline" style={{ color: 'var(--accent-purple)' }}>
-            → all posts
-          </Link>
-        </p>
+      {/* Sibling sections: each scene's cut reaches back to the one before it. */}
+      <div className="relative">
+        {scenes.map(({ chapter, params }, index) => (
+          <StoryChapter key={chapter.id} chapter={chapter} index={index} total={scenes.length} params={params} />
+        ))}
+      </div>
+
+      <div className="mx-auto w-full max-w-7xl px-6 py-14 lg:px-10">
+        <Link
+          href={v2PublicPath(config, '/blogs')}
+          className="font-mono text-sm underline-offset-4 hover:underline"
+          style={{ color: 'var(--accent-purple)' }}
+        >
+          → all posts
+        </Link>
       </div>
     </section>
   );

@@ -1,0 +1,195 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"title","type":"string","label":"Post title","default":"Notes from the workbench"},
+    {"id":"excerpt","type":"string","label":"Excerpt","default":"Practical notes, tutorials and reflections from projects and day-to-day engineering."},
+    {"id":"day","type":"string","label":"Day","default":"25"},
+    {"id":"month","type":"string","label":"Month and year","default":"Aug 2026"},
+    {"id":"read","type":"string","label":"Read time","default":"4 min read"},
+    {"id":"tags","type":"string","label":"Tags (a|b|c)","default":"security|windows"},
+    {"id":"slug","type":"string","label":"Slug","default":"notes"},
+    {"id":"i","type":"number","label":"Index","default":1},
+    {"id":"n","type":"number","label":"Count","default":3},
+    {"id":"next","type":"string","label":"Closing line","default":"next note"},
+    {"id":"bg","type":"color","label":"Background","default":"#0b0f14"},
+    {"id":"surface","type":"color","label":"Surface","default":"#121821"},
+    {"id":"fg","type":"color","label":"Text","default":"#f2f5f9"},
+    {"id":"muted","type":"color","label":"Muted text","default":"#8f99a6"},
+    {"id":"line","type":"color","label":"Hairline","default":"#243040"},
+    {"id":"c1","type":"color","label":"Accent 1","default":"#5ee1ff"},
+    {"id":"c2","type":"color","label":"Accent 2","default":"#a78bfa"},
+    {"id":"c3","type":"color","label":"Accent 3","default":"#ff5fa2"},
+    {"id":"c4","type":"color","label":"Accent 4","default":"#ffb454"},
+    {"id":"ok","type":"color","label":"Success","default":"#4ade80"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>aiyu — notes · note</title>
+    <script src="/hf/vendor/hyperframe.runtime.iife.js"></script>
+    <script src="/hf/vendor/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg, #0b0f14); }
+      #root {
+        position: relative; width: 100%; height: 100%; overflow: hidden;
+        color: var(--fg); background: var(--bg);
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        --mono: ui-monospace, monospace;
+        --ac: var(--c2);
+      }
+      .clip { position: absolute; inset: 0; }
+      .word { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: 0.08em; }
+      .word > span { display: inline-block; }
+
+      #chip { position: absolute; left: 4vmin; top: 3.6vmin; z-index: 20; display: flex; align-items: center; gap: 1.2vmin; font-family: var(--mono); font-size: 1.45vmin; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); }
+      #chip b { color: var(--fg); font-weight: 600; }
+      #chip i { width: 4vmin; height: 1px; background: var(--line); }
+      #stamp { position: absolute; right: 4vmin; top: 3vmin; z-index: 20; text-align: right; font-family: var(--mono); color: var(--fg); }
+      #stamp small { display: block; font-size: 1.3vmin; letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
+      #stamp b { display: block; margin-top: 0.4vmin; font-size: 3vmin; font-weight: 600; letter-spacing: 0.04em; }
+
+      #scene { display: flex; align-items: center; padding: 11vmin 7vmin 14vmin; gap: 7vmin; }
+      #date { flex: 0 0 auto; width: 40vmin; font-family: var(--mono); }
+      #day-box { position: relative; display: inline-block; }
+      #day, #day-fill { display: block; font-size: 30vmin; font-weight: 700; line-height: 0.85; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; }
+      #day { color: transparent; -webkit-text-stroke: 0.35vmin var(--ac); }
+      #day-fill { position: absolute; inset: 0; color: var(--ac); }
+      #month { margin-top: 3vmin; font-size: 3vmin; letter-spacing: 0.24em; text-transform: uppercase; color: var(--fg); }
+
+      #page { position: relative; flex: 1; min-width: 0; border-radius: 1.6vmin; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 4vmin 9vmin -3vmin rgba(0, 0, 0, 0.6); }
+      #page-bar { display: flex; align-items: center; gap: 0.8vmin; height: 4vmin; padding: 0 1.6vmin; background: color-mix(in srgb, var(--surface) 88%, var(--fg)); border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 1.35vmin; }
+      #page-bar i { width: 1.1vmin; height: 1.1vmin; border-radius: 50%; background: var(--muted); opacity: 0.55; }
+      #file { margin-left: 1vmin; display: inline-block; white-space: pre; overflow: hidden; color: color-mix(in srgb, var(--fg) 72%, var(--muted)); }
+      #file b { color: var(--ac); font-weight: 400; }
+      #body { padding: 5vmin 5.5vmin 5.5vmin; }
+      #hash { font-family: var(--mono); font-size: 3vmin; color: var(--ac); margin-bottom: 1.6vmin; }
+      #title { font-size: 6vmin; font-weight: 800; letter-spacing: -0.04em; line-height: 1.02; overflow-wrap: anywhere; }
+      #title.long { font-size: 4.6vmin; }
+      #rule { margin: 3.4vmin 0 3vmin; height: 0.4vmin; width: 18vmin; background: var(--ac); transform-origin: 0 50%; }
+      #excerpt { font-size: 2.45vmin; line-height: 1.5; color: var(--muted); max-width: 90vmin; }
+      #tags { margin-top: 3.4vmin; display: flex; flex-wrap: wrap; gap: 1.6vmin; font-family: var(--mono); font-size: 1.7vmin; color: var(--fg); }
+      #tags span b { color: var(--ac); font-weight: 400; }
+
+      #next { position: absolute; left: 7vmin; right: 34vmin; bottom: 10vmin; display: flex; align-items: center; gap: 2vmin; font-family: var(--mono); font-size: 1.5vmin; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); }
+      #rail { flex: 1; height: 2px; background: var(--line); overflow: hidden; }
+      #rail i { display: block; width: 100%; height: 100%; background: var(--ac); transform-origin: 0 50%; }
+
+      @media (orientation: portrait) {
+        #scene { flex-direction: column; justify-content: center; align-items: stretch; padding: 15vmin 5vmin 16vmin; gap: 5vmin; }
+        #date { width: 100%; display: flex; align-items: flex-end; gap: 4vmin; }
+        #day, #day-fill { font-size: 26vmin; }
+        #month { font-size: 3.6vmin; margin-top: 0; }
+        #page { flex: none; }
+        #title { font-size: 8.4vmin; }
+        #title.long { font-size: 6.6vmin; }
+        #hash { font-size: 4vmin; }
+        #excerpt { font-size: 3.4vmin; max-width: none; }
+        #tags { font-size: 2.6vmin; }
+        #next { font-size: 2.3vmin; left: 5vmin; right: 5vmin; bottom: 7vmin; }
+        #chip { font-size: 2.6vmin; }
+        #stamp small { font-size: 2.2vmin; }
+        #stamp b { font-size: 4.6vmin; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="note" data-start="0" data-duration="6.5" data-width="1080" data-height="1920">
+      <div id="chip"><b id="chip-n">note 01</b><i></i><span>notes</span></div>
+      <div id="stamp"><small>read</small><b id="stamp-r">4 min</b></div>
+
+      <section id="scene" class="clip" data-start="0" data-duration="6.5" data-track-index="1">
+        <div id="date">
+          <span id="day-box"><span id="day"></span><span id="day-fill" aria-hidden="true"></span></span>
+          <div>
+            <p id="month"></p>
+          </div>
+        </div>
+        <div id="page">
+          <div id="page-bar"><i></i><i></i><i></i><span id="file"></span></div>
+          <div id="body">
+            <p id="hash">#</p>
+            <h2 id="title"></h2>
+            <div id="rule"></div>
+            <p id="excerpt"></p>
+            <div id="tags"></div>
+          </div>
+        </div>
+        <div id="next"><span id="next-t"></span><span id="rail"><i></i></span><span id="next-c"></span></div>
+      </section>
+    </div>
+
+    <script>
+      (function () {
+        // Variables: composition defaults, overridden by the embedding page's
+        // query string (the home page passes each post's own data).
+        var vars = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
+        var q = new URLSearchParams(location.search);
+        var get = function (k, d) { return q.has(k) ? q.get(k) : (vars[k] != null ? vars[k] : d); };
+        var clamp = function (s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1).trim() + "…" : s; };
+        var TITLE = clamp(get("title", "Untitled"), 90);
+        var EXCERPT = clamp(get("excerpt", ""), 200);
+        var DAY = clamp(get("day", ""), 2) || "··";
+        var MONTH = clamp(get("month", ""), 14);
+        var READ = clamp(get("read", ""), 16);
+        var TAGS = String(get("tags", "")).split("|").map(function (s) { return clamp(s, 20); }).filter(Boolean).slice(0, 4);
+        var SLUG = clamp(get("slug", "note"), 36);
+        var I = Math.max(1, Number(get("i", 1)) || 1);
+        var N = Math.max(I, Number(get("n", 1)) || 1);
+        var NEXT = clamp(get("next", "next note"), 30);
+        // Posts alternate accents so consecutive scenes read as different pages.
+        var ACCENTS = ["var(--c2)", "var(--c3)", "var(--c1)"];
+        document.querySelector("#root").style.setProperty("--ac", ACCENTS[(I - 1) % ACCENTS.length]);
+
+        var $ = function (sel) { return document.querySelector(sel); };
+        var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+        var pad = function (v) { return String(v).padStart(2, "0"); };
+        var words = function (text) {
+          return text.split(" ").map(function (w) { return '<span class="word"><span>' + esc(w) + "</span></span>"; }).join(" ");
+        };
+
+        $("#chip-n").textContent = "note " + pad(I) + "/" + pad(N);
+        $("#stamp-r").textContent = READ.replace(/\s*read$/i, "") || "—";
+        $("#day").textContent = DAY;
+        $("#day-fill").textContent = DAY;
+        $("#month").textContent = MONTH;
+        $("#file").innerHTML = "~/notes/<b>" + esc(SLUG) + "</b>.md";
+        $("#title").innerHTML = words(TITLE);
+        if (TITLE.length > 48) $("#title").className = "long";
+        $("#excerpt").textContent = EXCERPT;
+        $("#tags").innerHTML = TAGS.map(function (t) { return "<span><b>#</b>" + esc(t) + "</span>"; }).join("");
+        $("#next-t").textContent = NEXT;
+        $("#next-c").textContent = pad(I) + " / " + pad(N);
+
+        var tl = gsap.timeline({ paused: true, defaults: { ease: "expo.out" } });
+
+        // Opening (0 → 1.0 s plays with the scene change): the date lands first.
+        tl.fromTo("#chip", { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.6 }, 0);
+        tl.fromTo("#stamp", { opacity: 0, x: 16 }, { opacity: 1, x: 0, duration: 0.6 }, 0.05);
+        tl.fromTo("#day", { opacity: 0, yPercent: 30 }, { opacity: 1, yPercent: 0, duration: 1 }, 0.05);
+        tl.fromTo("#month", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.7 }, 0.35);
+
+        // The page opens and the post writes itself.
+        tl.fromTo("#page", { opacity: 0, x: "5vmin", rotationY: -10, transformPerspective: 1600 }, { opacity: 1, x: 0, rotationY: 0, duration: 1.2 }, 0.8);
+        var fileLen = ("~/notes/" + SLUG + ".md").length;
+        tl.fromTo("#file", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: Math.min(0.9, fileLen * 0.03), ease: "steps(" + fileLen + ")" }, 1.1);
+        tl.fromTo("#hash", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 1.2);
+        tl.fromTo("#title .word > span", { yPercent: 110 }, { yPercent: 0, duration: 0.9, stagger: 0.05 }, 1.3);
+        tl.fromTo("#rule", { scaleX: 0 }, { scaleX: 1, duration: 0.9, ease: "power3.inOut" }, 2.0);
+        tl.fromTo("#excerpt", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.8 }, 2.2);
+        tl.fromTo("#tags span", { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.5, stagger: 0.08 }, 2.6);
+        // The outlined day fills in as the page is read.
+        tl.fromTo("#day-fill", { clipPath: "inset(100% 0 0 0)" }, { clipPath: "inset(0% 0 0 0)", duration: 3.2, ease: "power1.inOut" }, 2.4);
+
+        // Closing: the rail fills toward the next note, then holds.
+        tl.fromTo("#next", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 3.0);
+        tl.fromTo("#rail i", { scaleX: 0 }, { scaleX: 1, duration: 3.0, ease: "none" }, 3.2);
+
+        window.__timelines = window.__timelines || {};
+        window.__timelines["note"] = tl;
+      })();
+    </script>
+  </body>
+</html>
