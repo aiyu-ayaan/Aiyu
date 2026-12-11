@@ -30,7 +30,7 @@ export function visibleNavLinks(data) {
 
 /** Whether the header links to `path` (`/blogs`), so a home chapter can follow the header's choice. */
 export function navShows(data, path) {
-    return visibleNavLinks(data).some((link) => typeof link.href === 'string' && link.href.replace(/\/+$/, '') === path);
+    return visibleNavLinks(data).some((link) => typeof link.href === 'string' && link.href.trim().replace(/\/+$/, '') === path);
 }
 
 /**
