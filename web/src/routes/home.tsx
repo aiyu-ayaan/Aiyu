@@ -54,7 +54,7 @@ export default function HomePage() {
           <V2MissionControl data={home?.statusSection} />
         </ViewportLazySection>
       )}
-      <V2LazySections aboutData={about} projectsData={page.projects} blogsData={page.blogs} homeData={home} config={config} />
+      <V2LazySections projectsData={page.projects} blogsData={page.blogs} config={config} />
     </div>
   );
 }

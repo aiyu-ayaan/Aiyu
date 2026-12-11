@@ -8,9 +8,6 @@ import TermHead from './TermHead';
 
 const quickLinks = [
     { href: '#v2-status', label: 'status' },
-    { href: '#v2-tech', label: 'stack' },
-    { href: '#v2-about', label: 'about' },
-    { href: '#v2-showcase', label: 'workspaces' },
     { href: '#v2-projects', label: 'projects' },
     { href: '#v2-blogs', label: 'notes' },
 ];
