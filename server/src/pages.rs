@@ -126,6 +126,9 @@ pub async fn try_singleton(db: &Db, table: &str, timestamps: bool) -> anyhow::Re
     Ok(Value::Object(out))
 }
 
+/// How every reader lists the gallery: pinned first, then the saved order, newest first among equals.
+pub const GALLERY_ORDER: &str = r#"ORDER BY "isPinned" DESC, "order" ASC, "createdAt" DESC"#;
+
 /// `toClientList(key, rows)` for a relational model: `id` becomes `_id` (first), other columns as-is.
 /// `table` and `rest` (WHERE/ORDER BY) are always constants from this crate.
 pub async fn client_rows(db: &Db, table: &str, rest: &str) -> anyhow::Result<Vec<Value>> {

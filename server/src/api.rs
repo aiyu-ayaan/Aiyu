@@ -306,7 +306,7 @@ pub async fn gallery(State(state): State<AppState>, req: axum::extract::Request)
     if !crate::limit::check(&format!("gallery:{ip}"), 60, std::time::Duration::from_secs(60)) {
         return json_status(StatusCode::TOO_MANY_REQUESTS, json!({ "success": false, "error": "Rate limit exceeded" }));
     }
-    match pages::client_rows(&state.db, "Gallery", r#"ORDER BY "isPinned" DESC, "order" ASC, "createdAt" DESC"#).await {
+    match pages::client_rows(&state.db, "Gallery", pages::GALLERY_ORDER).await {
         Ok(rows) => public_json(json!({ "success": true, "data": rows }), PUBLIC_MEDIUM, "db:gallery"),
         Err(err) => json_status(StatusCode::BAD_REQUEST, json!({ "success": false, "error": err.to_string() })),
     }

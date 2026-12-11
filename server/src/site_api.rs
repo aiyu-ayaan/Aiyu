@@ -221,9 +221,10 @@ fn locale_date(v: &Value) -> Option<String> {
 
 /// `GET /api/desktop/widgets`: the mixed feed of the /desktop widgets.
 pub async fn desktop_widgets(State(state): State<AppState>) -> Response {
+    let gallery_rest = format!("{} LIMIT 10", crate::pages::GALLERY_ORDER);
     let (blogs, gallery, projects, deployments) = tokio::join!(
         rows_or_empty(&state, "Blog", r#"WHERE published = true ORDER BY "createdAt" DESC LIMIT 10"#),
-        rows_or_empty(&state, "Gallery", r#"ORDER BY "isPinned" DESC, "createdAt" DESC LIMIT 10"#),
+        rows_or_empty(&state, "Gallery", &gallery_rest),
         rows_or_empty(&state, "Project", r#"ORDER BY "displayOrder" ASC LIMIT 10"#),
         rows_or_empty(&state, "Deployment", r#"ORDER BY "displayOrder" ASC LIMIT 10"#),
     );

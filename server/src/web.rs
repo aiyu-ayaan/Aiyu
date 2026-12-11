@@ -359,7 +359,7 @@ pub async fn projects(State(state): State<AppState>, req: Request) -> Response {
 pub async fn gallery(State(state): State<AppState>, req: Request) -> Response {
     let web = web_or_next!(state, req);
     let req = req.into_parts().0;
-    let images = match pages::client_rows(&state.db, "Gallery", r#"ORDER BY "isPinned" DESC, "order" ASC, "createdAt" DESC"#).await {
+    let images = match pages::client_rows(&state.db, "Gallery", pages::GALLERY_ORDER).await {
         Ok(i) => i,
         Err(err) => return server_error(err),
     };

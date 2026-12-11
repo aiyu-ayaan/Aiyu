@@ -22,6 +22,15 @@ import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackP
 import { Badge, EmptyState, Field, Loading, Panel, Stat } from './ui';
 import '@/app/styles/admin-showcase.css';
 
+// The server lists pinned photos first, then by `order` (server/src/pages.rs GALLERY_ORDER); the list here must agree.
+export const pinnedFirst = (list) => [...list.filter((i) => i.isPinned), ...list.filter((i) => !i.isPinned)];
+
+/** A new upload takes the first place after the pinned photos, where the server puts it. */
+export const withNewImage = (list, image) => {
+    const at = list.filter((i) => i.isPinned).length;
+    return [...list.slice(0, at), image, ...list.slice(at)];
+};
+
 export default function GalleryManager() {
     const { confirm, toast } = useAdminFeedback();
     const [images, setImages] = useState([]);
@@ -265,7 +274,7 @@ export default function GalleryManager() {
 
                 try {
                     const newImage = await uploadSingleFile(fileObj);
-                    setImages(prev => [newImage, ...prev]);
+                    setImages(prev => withNewImage(prev, newImage));
                     successCount++;
                 } catch (error) {
                     failCount++;
@@ -451,7 +460,8 @@ export default function GalleryManager() {
         e.preventDefault();
     };
 
-    const persistImageOrder = async (orderedImages) => {
+    const persistImageOrder = async (moved) => {
+        const orderedImages = pinnedFirst(moved);
         setImages(orderedImages);
         setIsSavingOrder(true);
         try {
