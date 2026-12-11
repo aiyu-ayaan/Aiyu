@@ -126,3 +126,13 @@ describe('V2Header mobile menu', () => {
         expect(overlayNav).not.toHaveTextContent('contact --me');
     });
 });
+
+describe('navShows', () => {
+    it('follows the header: defaults, hidden links and trailing slashes', async () => {
+        const { navShows } = await import('./V2Header');
+        expect(navShows(null, '/blogs')).toBe(true);
+        expect(navShows({ navLinks: [{ name: 'blogs', href: '/blogs', visible: false }] }, '/blogs')).toBe(false);
+        expect(navShows({ navLinks: [{ name: 'blogs', href: '/blogs/' }] }, '/blogs')).toBe(true);
+        expect(navShows({ navLinks: [{ name: 'home', href: '/' }] }, '/blogs')).toBe(false);
+    });
+});

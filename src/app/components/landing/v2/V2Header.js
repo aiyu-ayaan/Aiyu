@@ -9,6 +9,30 @@ import SwarmToggle from '../../shared/swarm/SwarmToggle';
 import TerminalPath from '../../admin/TerminalPath';
 import { v2PublicPath } from '@/lib/siteVersion';
 
+const DEFAULT_NAV = [
+    { href: '/', label: 'home' },
+    { href: '/about-me', label: 'about' },
+    { href: '/projects', label: 'projects' },
+    { href: '/gallery', label: 'gallery' },
+    { href: '/apps', label: 'apps' },
+    { href: '/blogs', label: 'blogs' },
+    { href: '/github', label: 'github' },
+];
+
+/** The header's links as configured in Admin → Header (hidden ones dropped), or the defaults when none are set. */
+export function visibleNavLinks(data) {
+    const links = Array.isArray(data?.navLinks) ? data.navLinks : [];
+    if (links.length === 0) return DEFAULT_NAV;
+    return links
+        .filter((link) => link.visible !== false)
+        .map((link) => ({ href: link.href, label: link.name, beta: link.beta, target: link.target }));
+}
+
+/** Whether the header links to `path` (`/blogs`), so a home chapter can follow the header's choice. */
+export function navShows(data, path) {
+    return visibleNavLinks(data).some((link) => typeof link.href === 'string' && link.href.replace(/\/+$/, '') === path);
+}
+
 /**
  * V2 chrome: a hairline command bar. Mono wordmark, bracketed nav links,
  * theme toggle, an accent contact link — and the same interactive
@@ -42,22 +66,7 @@ const V2Header = ({ logoText = '< aiyu />', data, config, socialData }) => {
         return v2PublicPath(config, normalizedPath);
     };
 
-    const sourceLinks = (data && data.navLinks && data.navLinks.length > 0)
-        ? data.navLinks.filter(link => link.visible !== false).map(link => ({
-            href: getV2Href(link.href),
-            label: link.name,
-            beta: link.beta,
-            target: link.target
-        }))
-        : [
-            { href: getV2Href('/'), label: 'home' },
-            { href: getV2Href('/about-me'), label: 'about' },
-            { href: getV2Href('/projects'), label: 'projects' },
-            { href: getV2Href('/gallery'), label: 'gallery' },
-            { href: getV2Href('/apps'), label: 'apps' },
-            { href: getV2Href('/blogs'), label: 'blogs' },
-            { href: getV2Href('/github'), label: 'github' },
-        ];
+    const sourceLinks = visibleNavLinks(data).map((link) => ({ ...link, href: getV2Href(link.href) }));
 
     const navLinks = [...sourceLinks];
 

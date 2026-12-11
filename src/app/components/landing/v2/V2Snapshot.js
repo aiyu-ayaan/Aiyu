@@ -29,7 +29,7 @@ const PALETTE = ['var(--accent-cyan)', 'var(--accent-purple)', 'var(--accent-pin
  * system info whose values are the live site counters, then quick links
  * as shell aliases and the latest work printed as log lines.
  */
-const V2Snapshot = ({ stats = [], recentProjectNames = [], recentBlogTitles = [] }) => {
+const V2Snapshot = ({ stats = [], recentProjectNames = [], recentBlogTitles = [], showBlogs = true }) => {
     const scopeRef = useRef(null);
     const { prefersReducedMotion } = useDevicePerformance();
 
@@ -100,7 +100,7 @@ const V2Snapshot = ({ stats = [], recentProjectNames = [], recentBlogTitles = []
 
                 <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3 font-mono text-sm">
                     <span style={{ color: 'var(--text-muted)' }}>alias →</span>
-                    {quickLinks.map((item) => (
+                    {quickLinks.filter((item) => item.href !== '#v2-blogs' || (showBlogs && recentBlogTitles.length > 0)).map((item) => (
                         <a
                             key={item.href}
                             href={item.href}
@@ -113,12 +113,12 @@ const V2Snapshot = ({ stats = [], recentProjectNames = [], recentBlogTitles = []
                     ))}
                 </div>
 
-                {(recentProjectNames.length > 0 || recentBlogTitles.length > 0) && (
+                {(recentProjectNames.length > 0 || (showBlogs && recentBlogTitles.length > 0)) && (
                     <div className="mt-12 grid grid-cols-1 gap-10 font-mono text-sm md:grid-cols-2">
                         {[
                             { cmd: 'git log -3 --format=%s projects', items: recentProjectNames, empty: 'shipping soon…', accent: 'var(--accent-cyan)' },
-                            { cmd: 'ls -t ~/notes | head -2', items: recentBlogTitles, empty: 'drafts in progress…', accent: 'var(--accent-pink)' },
-                        ].map((block) => (
+                            showBlogs && { cmd: 'ls -t ~/notes | head -2', items: recentBlogTitles, empty: 'drafts in progress…', accent: 'var(--accent-pink)' },
+                        ].filter(Boolean).map((block) => (
                             <div key={block.cmd} data-v2="rise">
                                 <p className="mb-3 text-xs" style={{ color: 'var(--text-muted)' }}>
                                     <span style={{ color: 'var(--status-success)' }}>$</span> {block.cmd}

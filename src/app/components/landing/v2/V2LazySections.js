@@ -18,9 +18,12 @@ export default function V2LazySections({ projectsData, blogsData, config }) {
         <V2Projects data={projectsData} config={config} />
       </ViewportLazySection>
 
-      <ViewportLazySection id="v2-blogs" placeholderHeight={720} rootMargin="420px 0px">
-        <V2Blogs blogs={blogsData} config={config} />
-      </ViewportLazySection>
+      {/* Empty or hidden from the header (home.tsx passes []): no chapter, not even a placeholder. */}
+      {Array.isArray(blogsData) && blogsData.length > 0 && (
+        <ViewportLazySection id="v2-blogs" placeholderHeight={720} rootMargin="420px 0px">
+          <V2Blogs blogs={blogsData} config={config} />
+        </ViewportLazySection>
+      )}
 
       {otherSites(config).length > 0 && (
         <ViewportLazySection id="v2-network" placeholderHeight={680} rootMargin="420px 0px">
