@@ -20,8 +20,11 @@
  *   </div>
  *
  * Badge tone: "ok" | "warn" | "error" | "info" (omit for neutral).
+ * Bulk select, delete and hide on a list: BulkBar, RowCheck, HiddenSwitch and useSelection (see ./bulk.js).
  */
 import { cloneElement, useId } from "react";
+
+export { BulkBar, HiddenSwitch, RowCheck, putJson, runBulk, useSelection } from "./bulk";
 import { usePathname } from "next/navigation";
 
 const cx = (...parts) => parts.filter(Boolean).join(" ");
