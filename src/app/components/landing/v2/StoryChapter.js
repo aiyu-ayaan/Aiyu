@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import HyperFramesStage from '../../shared/HyperFramesStage';
 import useDevicePerformance from '../../../hooks/useDevicePerformance';
 import { gsap, ScrollTrigger, useGSAP, isLiteDevice, refreshScrollTriggersSoon } from './gsap3d';
@@ -35,7 +36,7 @@ const CUT = { duration: 1.1, ease: 'expo.inOut' };
  *   film loads, then fades out once the film paints.
  */
 const StoryChapter = ({ chapter, index, total, params }) => {
-    const { id, film: filmName, eyebrow, when, title, body, accent, image, duration, introEnd } = chapter;
+    const { id, film: filmName, eyebrow, when, title, body, accent, image, duration, introEnd, link, pace = PIN_PER_SECOND } = chapter;
 
     const sectionRef = useRef(null);
     const stageRef = useRef(null);
@@ -191,7 +192,7 @@ const StoryChapter = ({ chapter, index, total, params }) => {
     );
 
     const showCard = !film || !painted;
-    const pinLength = Math.round((duration - introEnd) * PIN_PER_SECOND);
+    const pinLength = Math.round((duration - introEnd) * pace);
     const handoffIn = hasPrev ? HANDOFF : 0;
     const handoffOut = hasNext ? HANDOFF : 0;
     const viewport = 'max(100svh, 560px)';
@@ -245,7 +246,7 @@ const StoryChapter = ({ chapter, index, total, params }) => {
                     <div className="grid w-full max-w-5xl items-center gap-8 md:grid-cols-[auto_1fr] md:gap-14">
                         <div className="flex items-center gap-5 md:flex-col md:items-start">
                             {image ? (
-                                <img src={image} alt="" width={96} height={96} className="h-20 w-20 rounded-[1.4rem] shadow-lg md:h-24 md:w-24" />
+                                <img src={image} alt="" referrerPolicy="no-referrer" width={96} height={96} className="h-20 w-20 rounded-[1.4rem] shadow-lg md:h-24 md:w-24" />
                             ) : null}
                             <p
                                 className="font-mono text-[clamp(2.25rem,7vw,4.5rem)] font-semibold leading-none tracking-[-0.03em] tabular-nums"
@@ -272,6 +273,18 @@ const StoryChapter = ({ chapter, index, total, params }) => {
                     </div>
                 </div>
                 </div>
+
+                {/* A chapter about something with its own page links to it.
+                    The film is not clickable, so the link stays above it. */}
+                {link && (
+                    <Link
+                        href={link.href}
+                        className="absolute bottom-16 right-6 z-[3] rounded-full border px-5 py-2.5 font-mono text-xs uppercase tracking-[0.2em] backdrop-blur-md transition-colors duration-200 hover:bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-4 sm:right-28 portrait:bottom-[7.5rem]"
+                        style={{ borderColor: accent, color: 'var(--text-bright)', backgroundColor: 'color-mix(in srgb, var(--bg-primary) 70%, transparent)' }}
+                    >
+                        {link.label} <span aria-hidden="true">→</span>
+                    </Link>
+                )}
 
                 {/* Dims this scene as the next one rises over it. */}
                 <div className="story-dim pointer-events-none absolute inset-0 z-[2] bg-black" style={{ opacity: 0 }} />

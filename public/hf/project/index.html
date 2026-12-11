@@ -1,0 +1,223 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"name","type":"string","label":"Project name","default":"Clavis"},
+    {"id":"desc","type":"string","label":"Description","default":"Offline Android card vault: PIN and biometric lock, AES-256-GCM encrypted storage."},
+    {"id":"year","type":"string","label":"Year","default":"2026"},
+    {"id":"status","type":"string","label":"Status","default":"Working"},
+    {"id":"stack","type":"string","label":"Stack (a|b|c)","default":"Kotlin|Android|Jetpack Compose"},
+    {"id":"meta","type":"string","label":"Repo line","default":""},
+    {"id":"slug","type":"string","label":"Slug","default":"clavis"},
+    {"id":"img","type":"string","label":"Screenshot URL","default":""},
+    {"id":"i","type":"number","label":"Index","default":1},
+    {"id":"n","type":"number","label":"Count","default":3},
+    {"id":"next","type":"string","label":"Closing line","default":"next project"},
+    {"id":"bg","type":"color","label":"Background","default":"#0b0f14"},
+    {"id":"surface","type":"color","label":"Surface","default":"#121821"},
+    {"id":"fg","type":"color","label":"Text","default":"#f2f5f9"},
+    {"id":"muted","type":"color","label":"Muted text","default":"#8f99a6"},
+    {"id":"line","type":"color","label":"Hairline","default":"#243040"},
+    {"id":"c1","type":"color","label":"Accent 1","default":"#5ee1ff"},
+    {"id":"c2","type":"color","label":"Accent 2","default":"#a78bfa"},
+    {"id":"c3","type":"color","label":"Accent 3","default":"#ff5fa2"},
+    {"id":"c4","type":"color","label":"Accent 4","default":"#ffb454"},
+    {"id":"ok","type":"color","label":"Success","default":"#4ade80"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>aiyu — built · project</title>
+    <script src="/hf/vendor/hyperframe.runtime.iife.js"></script>
+    <script src="/hf/vendor/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg, #0b0f14); }
+      #root {
+        position: relative; width: 100%; height: 100%; overflow: hidden;
+        color: var(--fg); background: var(--bg);
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        --mono: ui-monospace, monospace;
+        --ac: var(--c1);
+      }
+      .clip { position: absolute; inset: 0; }
+      .word { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: 0.08em; }
+      .word > span { display: inline-block; }
+
+      #chip { position: absolute; left: 4vmin; top: 3.6vmin; z-index: 20; display: flex; align-items: center; gap: 1.2vmin; font-family: var(--mono); font-size: 1.45vmin; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); }
+      #chip b { color: var(--fg); font-weight: 600; }
+      #chip i { width: 4vmin; height: 1px; background: var(--line); }
+      #stamp { position: absolute; right: 4vmin; top: 3vmin; z-index: 20; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); }
+      #stamp small { display: block; font-size: 1.3vmin; letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
+      #stamp b { display: block; margin-top: 0.4vmin; font-size: 3vmin; font-weight: 600; letter-spacing: 0.04em; }
+
+      #scene { display: flex; align-items: center; padding: 11vmin 6vmin 11vmin 7vmin; gap: 6vmin; }
+      #copy { flex: 0 0 40%; min-width: 0; }
+      #eyebrow { font-family: var(--mono); font-size: 1.7vmin; letter-spacing: 0.32em; text-transform: uppercase; color: var(--muted); margin-bottom: 3vmin; }
+      #eyebrow b { color: var(--ac); font-weight: 600; }
+      #title { font-size: 9vmin; font-weight: 800; letter-spacing: -0.045em; line-height: 0.95; overflow-wrap: anywhere; }
+      #title.long { font-size: 6.6vmin; }
+      #desc { margin-top: 3vmin; font-size: 2.45vmin; line-height: 1.45; color: var(--muted); max-width: 62vmin; }
+      #chips { margin-top: 3.4vmin; display: flex; flex-wrap: wrap; gap: 1vmin; }
+      .chip { font-family: var(--mono); font-size: 1.55vmin; padding: 0.7vmin 1.5vmin; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--ac) 45%, transparent); color: var(--fg); background: color-mix(in srgb, var(--ac) 10%, transparent); }
+      #status { margin-top: 3vmin; font-family: var(--mono); font-size: 1.6vmin; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 1.2vmin; }
+      #status i { width: 1.1vmin; height: 1.1vmin; border-radius: 50%; background: var(--ac); }
+      #status span b { color: var(--fg); font-weight: 600; }
+
+      #stage { position: relative; flex: 1; height: 100%; display: flex; align-items: center; justify-content: center; }
+      #win { position: relative; width: 100%; max-width: 100vmin; aspect-ratio: 16 / 10; border-radius: 1.6vmin; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 4vmin 9vmin -3vmin rgba(0, 0, 0, 0.6); }
+      #win-bar { display: flex; align-items: center; gap: 0.8vmin; height: 4vmin; padding: 0 1.6vmin; background: color-mix(in srgb, var(--surface) 88%, var(--fg)); border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 1.35vmin; color: var(--muted); }
+      #win-bar i { width: 1.1vmin; height: 1.1vmin; border-radius: 50%; background: var(--muted); opacity: 0.55; }
+      #path { margin-left: 1vmin; color: color-mix(in srgb, var(--fg) 72%, var(--muted)); display: inline-block; white-space: pre; overflow: hidden; }
+      #path b { color: var(--ac); font-weight: 400; }
+      #shot { position: absolute; left: 0; right: 0; top: 4vmin; bottom: 0; overflow: hidden; background: var(--bg); }
+      #shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 50% 40%; }
+      #scan { position: absolute; left: 0; right: 0; top: 0; height: 18%; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ac) 30%, transparent) 85%, var(--ac)); opacity: 0.85; }
+      #term { position: absolute; left: 0; right: 0; top: 4vmin; bottom: 0; padding: 3vmin 3.4vmin; font-family: var(--mono); font-size: 2vmin; line-height: 3.6vmin; color: var(--fg); }
+      #term .row { opacity: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #term .p { color: var(--ac); }
+      #term .ok { color: var(--ok); }
+      #term .dim { color: var(--muted); }
+
+      #next { position: absolute; left: 7vmin; right: 34vmin; bottom: 10vmin; display: flex; align-items: center; gap: 2vmin; font-family: var(--mono); font-size: 1.5vmin; letter-spacing: 0.28em; text-transform: uppercase; color: var(--muted); }
+      #rail { flex: 1; height: 2px; background: var(--line); overflow: hidden; }
+      #rail i { display: block; width: 100%; height: 100%; background: var(--ac); transform-origin: 0 50%; }
+
+      @media (orientation: portrait) {
+        #scene { flex-direction: column; justify-content: center; align-items: stretch; padding: 15vmin 5vmin 14vmin; gap: 6vmin; }
+        #copy { flex: none; width: 100%; }
+        #eyebrow { font-size: 2.4vmin; }
+        #title { font-size: 12vmin; }
+        #title.long { font-size: 9vmin; }
+        #desc { font-size: 3.4vmin; max-width: none; }
+        .chip { font-size: 2.4vmin; padding: 1vmin 2vmin; }
+        #status { font-size: 2.3vmin; }
+        #stage { flex: none; width: 100%; height: auto; }
+        #win { max-width: none; }
+        #term { font-size: 2.8vmin; line-height: 4.8vmin; }
+        #next { font-size: 2.3vmin; left: 5vmin; right: 5vmin; bottom: 7vmin; }
+        #chip { font-size: 2.6vmin; }
+        #stamp small { font-size: 2.2vmin; }
+        #stamp b { font-size: 4.6vmin; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="project" data-start="0" data-duration="8" data-width="1920" data-height="1080">
+      <div id="chip"><b id="chip-n">proj 01</b><i></i><span>built</span></div>
+      <div id="stamp"><small id="stamp-s">year</small><b id="stamp-y">2026</b></div>
+
+      <section id="scene" class="clip" data-start="0" data-duration="8" data-track-index="1">
+        <div id="copy">
+          <p id="eyebrow"></p>
+          <h2 id="title"></h2>
+          <p id="desc"></p>
+          <div id="chips"></div>
+          <p id="status"><i></i><span id="status-t"></span></p>
+        </div>
+        <div id="stage">
+          <div id="win">
+            <div id="win-bar"><i></i><i></i><i></i><span id="path"></span></div>
+            <div id="shot"><img id="img" alt="" referrerpolicy="no-referrer" /><div id="scan"></div></div>
+            <div id="term"></div>
+          </div>
+        </div>
+        <div id="next"><span id="next-t"></span><span id="rail"><i></i></span><span id="next-c"></span></div>
+      </section>
+    </div>
+
+    <script>
+      (function () {
+        // Variables: composition defaults, overridden by the embedding page's
+        // query string (the home page passes each project's own data).
+        var vars = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
+        var q = new URLSearchParams(location.search);
+        var get = function (k, d) { return q.has(k) ? q.get(k) : (vars[k] != null ? vars[k] : d); };
+        var clamp = function (s, n) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1).trim() + "…" : s; };
+        var NAME = clamp(get("name", "Project"), 40);
+        var DESC = clamp(get("desc", ""), 190);
+        var YEAR = clamp(get("year", ""), 12);
+        var STATUS = clamp(get("status", ""), 20);
+        var STACK = String(get("stack", "")).split("|").map(function (s) { return clamp(s, 22); }).filter(Boolean).slice(0, 5);
+        var META = clamp(get("meta", ""), 60);
+        var SLUG = clamp(get("slug", "project"), 40);
+        var IMG = String(get("img", ""));
+        var I = Math.max(1, Number(get("i", 1)) || 1);
+        var N = Math.max(I, Number(get("n", 1)) || 1);
+        var NEXT = clamp(get("next", "next project"), 30);
+        // Only web images: anything else (javascript:, data: SVG) is dropped.
+        if (!/^(https?:\/\/|\/(?!\/))/i.test(IMG)) IMG = "";
+
+        // Status picks the accent, as on the projects page.
+        var s = STATUS.toLowerCase();
+        var ac = /done|complete|shipped/.test(s) ? "var(--c2)" : /hold|defer|archiv/.test(s) ? "var(--muted)" : /progress|wip|build/.test(s) ? "var(--c4)" : "var(--c1)";
+        document.querySelector("#root").style.setProperty("--ac", ac);
+
+        var $ = function (sel) { return document.querySelector(sel); };
+        var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+        var pad = function (v) { return String(v).padStart(2, "0"); };
+        var words = function (text) {
+          return text.split(" ").map(function (w) { return '<span class="word"><span>' + esc(w) + "</span></span>"; }).join(" ");
+        };
+
+        $("#chip-n").textContent = "proj " + pad(I) + "/" + pad(N);
+        $("#stamp-y").textContent = YEAR || "—";
+        $("#eyebrow").innerHTML = "Built <b>·</b> " + pad(I) + " of " + pad(N);
+        $("#title").innerHTML = words(NAME);
+        if (NAME.length > 14) $("#title").className = "long";
+        $("#desc").textContent = DESC;
+        $("#chips").innerHTML = STACK.map(function (t) { return '<span class="chip">' + esc(t) + "</span>"; }).join("");
+        $("#status-t").innerHTML = "<b>" + esc(STATUS || "shipped") + "</b>" + (META ? " · " + esc(META) : "");
+        $("#path").innerHTML = "~/code/<b>" + esc(SLUG) + "</b>";
+        $("#next-t").textContent = NEXT;
+        $("#next-c").textContent = pad(I) + " / " + pad(N);
+
+        // A screenshot when there is one, else the repo in a terminal.
+        var rows = [];
+        if (IMG) {
+          $("#img").setAttribute("src", IMG);
+          $("#term").remove();
+        } else {
+          $("#shot").remove();
+          rows.push('<span class="p">$</span> git clone ' + esc(SLUG));
+          STACK.forEach(function (t) { rows.push('<span class="ok">✓</span> ' + esc(t)); });
+          rows.push('<span class="dim">' + esc(STATUS || "ready") + (YEAR ? " · " + esc(YEAR) : "") + "</span>");
+          $("#term").innerHTML = rows.map(function (r, k) { return '<div class="row" id="t-' + k + '">' + r + "</div>"; }).join("");
+        }
+
+        var tl = gsap.timeline({ paused: true, defaults: { ease: "expo.out" } });
+
+        // Opening (0 → 1.0 s plays with the scene change).
+        tl.fromTo("#chip", { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.6 }, 0);
+        tl.fromTo("#stamp", { opacity: 0, x: 16 }, { opacity: 1, x: 0, duration: 0.6 }, 0.05);
+        tl.fromTo("#eyebrow", { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.7 }, 0.1);
+        tl.fromTo("#title .word > span", { yPercent: 110 }, { yPercent: 0, duration: 1, stagger: 0.08 }, 0.15);
+
+        // Copy settles while the window opens.
+        tl.fromTo("#desc", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.8 }, 1.1);
+        tl.fromTo("#win", { opacity: 0, y: "6vmin", rotationX: 14, transformPerspective: 1400 }, { opacity: 1, y: 0, rotationX: 0, duration: 1.2 }, 1.2);
+        var pathLen = ("~/code/" + SLUG).length;
+        tl.fromTo("#path", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: Math.min(0.9, pathLen * 0.04), ease: "steps(" + pathLen + ")" }, 1.6);
+        if (IMG) {
+          tl.fromTo("#img", { clipPath: "inset(0 0 100% 0)" }, { clipPath: "inset(0 0 0% 0)", duration: 1.3, ease: "power3.inOut" }, 1.9);
+          tl.fromTo("#scan", { yPercent: -100, opacity: 0.85 }, { yPercent: 560, opacity: 0, duration: 1.3, ease: "power3.inOut" }, 1.9);
+          tl.fromTo("#img", { scale: 1.12 }, { scale: 1, duration: 5.9, ease: "power1.out" }, 1.9);
+        } else {
+          rows.forEach(function (_, k) {
+            tl.fromTo("#t-" + k, { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.35, ease: "power2.out" }, 2.0 + k * 0.32);
+          });
+        }
+        tl.fromTo("#chips .chip", { opacity: 0, y: 12, scale: 0.92 }, { opacity: 1, y: 0, scale: 1, duration: 0.6, stagger: 0.09, ease: "back.out(1.8)" }, 2.3);
+        tl.fromTo("#status", { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.6 }, 2.9);
+
+        // Closing: the rail fills toward the next project, then holds.
+        tl.fromTo("#next", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 3.4);
+        tl.fromTo("#rail i", { scaleX: 0 }, { scaleX: 1, duration: 4.0, ease: "none" }, 3.6);
+
+        window.__timelines = window.__timelines || {};
+        window.__timelines["project"] = tl;
+      })();
+    </script>
+  </body>
+</html>
