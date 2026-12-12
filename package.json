@@ -73,7 +73,7 @@
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
-    "simple-icons": "^16.39.0",
+    "simple-icons": "^16.40.0",
     "three": "^0.187.0",
     "yet-another-react-lightbox": "^3.33.1"
   },
