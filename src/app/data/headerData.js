@@ -17,7 +17,7 @@ export const navLinks = [
   },
   {
     name: '_resume',
-    href: '/resume.pdf',
+    href: '/api/resume',
     target: '_blank',
   },
 ];

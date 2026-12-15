@@ -153,7 +153,7 @@ export const FOLDERS_DATA = [
         slug: 'resume-md',
         title: 'resume',
         fileName: 'resume.md',
-        route: '/resume.pdf',
+        route: '/api/resume',
         external: true,
         category: 'resume',
         date: 'Markdown Document',
