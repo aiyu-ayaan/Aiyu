@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.0.6](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.5...v7.0.6) (2026-12-15)
+
+### Bug Fixes
+
+* Point default resume links to /api/resume
+* Redirect /resume.pdf to /api/resume and remove stale static pdf
+
 ## [7.0.5](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.4...v7.0.5) (2026-12-11)
 
 ### Features
