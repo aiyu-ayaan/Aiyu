@@ -24,6 +24,7 @@ const MOVED: &[(&str, &str, bool)] = &[
     ("/project", "/projects", true),
     ("/deployments", "/apps", true),
     ("/live-deployments", "/apps", true),
+    ("/resume.pdf", "/api/resume", false),
 ];
 
 /// A path that can only name this site: `//host` and `/\host` would send a browser elsewhere.
@@ -195,6 +196,7 @@ mod tests {
             ("/gallery/abc", 301, "/gallery"),
             ("/work-in-progress", 301, "/"),
             ("/projects/", 308, "/projects"),
+            ("/resume.pdf", 308, "/api/resume"),
         ] {
             assert_eq!(get(from), Some((status, to.to_string())), "{from}");
         }
