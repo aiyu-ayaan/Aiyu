@@ -1,6 +1,6 @@
 {
-    "name": "Portfolio",
-    "short_name": "Portfolio",
+    "name": "aiyu",
+    "short_name": "aiyu",
     "description": "Professional portfolio showcasing projects, blogs, and expertise",
     "start_url": "/",
     "display": "standalone",
@@ -9,21 +9,21 @@
     "orientation": "portrait-primary",
     "icons": [
         {
-            "src": "/favicon.ico",
+            "src": "/favicon.svg",
             "sizes": "any",
-            "type": "image/x-icon"
+            "type": "image/svg+xml"
         },
         {
             "src": "/favicon-192.png",
             "sizes": "192x192",
             "type": "image/png",
-            "purpose": "any maskable"
+            "purpose": "any"
         },
         {
             "src": "/favicon-512.png",
             "sizes": "512x512",
             "type": "image/png",
-            "purpose": "any maskable"
+            "purpose": "any"
         }
     ],
     "categories": [

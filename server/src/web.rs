@@ -1466,8 +1466,16 @@ impl Head {
                 h.push_str(&format!(r#"<meta name="twitter:image" content="{}" />"#, e(i)));
             }
         }
-        for rel in ["shortcut icon", "icon", "apple-touch-icon"] {
-            h.push_str(&format!(r#"<link rel="{rel}" href="{}" />"#, e(&self.icon)));
+        // The built-in set: .ico for old browsers and crawlers, SVG for the rest, a 180px PNG for iOS.
+        // A custom favicon uploaded in the admin replaces all three.
+        if let Some(base) = self.icon.strip_suffix("/favicon.ico") {
+            h.push_str(&format!(r#"<link rel="shortcut icon" href="{}" sizes="48x48" />"#, e(&self.icon)));
+            h.push_str(&format!(r#"<link rel="icon" type="image/svg+xml" href="{}/favicon.svg" />"#, e(base)));
+            h.push_str(&format!(r#"<link rel="apple-touch-icon" href="{}/apple-touch-icon.png" />"#, e(base)));
+        } else {
+            for rel in ["shortcut icon", "icon", "apple-touch-icon"] {
+                h.push_str(&format!(r#"<link rel="{rel}" href="{}" />"#, e(&self.icon)));
+            }
         }
         h.push_str(&self.extra);
         for ld in &self.json_ld {
@@ -1699,5 +1707,31 @@ mod tests {
         assert_eq!(iso(Some(&json!("2026-08-24T18:30"))).as_deref(), Some("2026-08-24T18:30:00.000Z"));
         assert_eq!(iso(Some(&json!("2026-09-07T12:22:43.036Z"))).as_deref(), Some("2026-09-07T12:22:43.036Z"));
         assert_eq!(iso(Some(&json!("not a date"))), None);
+    }
+
+    #[test]
+    fn icons_link_the_built_in_set_unless_a_custom_favicon_is_set() {
+        let head = |icon: &str| Head {
+            title: String::new(),
+            description: String::new(),
+            keywords: String::new(),
+            robots: String::new(),
+            googlebot: None,
+            canonical: String::new(),
+            og: vec![],
+            twitter: None,
+            twitter_card: "summary",
+            extra: String::new(),
+            icon: icon.into(),
+            json_ld: vec![],
+        }
+        .render();
+        let built_in = head("https://x.test/favicon.ico");
+        assert!(built_in.contains(r#"<link rel="shortcut icon" href="https://x.test/favicon.ico" sizes="48x48" />"#));
+        assert!(built_in.contains(r#"<link rel="icon" type="image/svg+xml" href="https://x.test/favicon.svg" />"#));
+        assert!(built_in.contains(r#"<link rel="apple-touch-icon" href="https://x.test/apple-touch-icon.png" />"#));
+        let custom = head("https://x.test/api/favicon");
+        assert_eq!(custom.matches(r#"href="https://x.test/api/favicon""#).count(), 3);
+        assert!(!custom.contains("favicon.svg"));
     }
 }
