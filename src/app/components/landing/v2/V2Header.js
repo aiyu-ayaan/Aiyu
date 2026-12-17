@@ -7,6 +7,7 @@ import { Search } from 'lucide-react';
 import ThemeToggle from '../../ThemeToggle';
 import SwarmToggle from '../../shared/swarm/SwarmToggle';
 import TerminalPath from '../../admin/TerminalPath';
+import BrandLogo from './BrandLogo';
 import { v2PublicPath } from '@/lib/siteVersion';
 
 const DEFAULT_NAV = [
@@ -127,10 +128,8 @@ const V2Header = ({ logoText = '< aiyu />', data, config, socialData }) => {
                 }}
             >
                 <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-10">
-                    <Link href={v2PublicPath(config, '')} className="flex min-w-0 items-baseline gap-3 font-mono text-sm">
-                        <span className="font-bold tracking-tight" style={{ color: 'var(--text-bright)' }}>
-                            {logoText}
-                        </span>
+                    <Link href={v2PublicPath(config, '')} aria-label={logoText} className="flex min-w-0 items-center rounded-lg font-mono text-sm font-bold tracking-tight" style={{ color: 'var(--text-bright)' }}>
+                        <BrandLogo name={logoText} />
                     </Link>
 
                     <nav className="flex min-w-0 items-center gap-3 xl:gap-4" aria-label="V2 navigation">
