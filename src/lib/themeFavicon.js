@@ -1,6 +1,6 @@
 // The browser-tab icon follows the theme. The static crimson favicon in the page head is what crawlers use
-// and what the site's active theme shows, in light and dark. A page with its own theme (per-page themes) gets
-// the same Cursor-a mark drawn in the browser in that theme's accent colour. Only the live <link> hrefs
+// and what the default theme shows. Every other theme gets the same Cursor-a mark drawn in the browser in
+// the accent colour of the theme and light/dark variant on screen. Only the live <link> hrefs
 // change, never the served HTML, so search engines always see the static files.
 
 const INK = '#0B0F14';

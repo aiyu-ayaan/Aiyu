@@ -28,8 +28,8 @@ Crimson is the brand colour. On the tile the `a` is white and the cursor is ink.
 
 ## On the website
 
-The static favicon is crimson and the site's active theme shows it in light and dark. When a page has its own
-theme (per-page themes), the browser tab icon is redrawn in that theme's accent colour, using the small-size cut
+The static favicon is crimson, and the default theme (`vs-code-dark`) shows it. Every other theme redraws the
+browser tab icon in the accent colour of the theme and light/dark variant on screen, using the small-size cut
 (`src/lib/themeFavicon.js`). Crawlers only ever see the static files.
 
 ## Rules

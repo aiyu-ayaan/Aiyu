@@ -8,6 +8,8 @@ const VALID_VARIANTS = ['dark', 'light'];
 const VALID_THEME_MODES = ['auto', 'dark', 'light'];
 const DEFAULT_VARIANT = 'dark';
 const DEFAULT_THEME_MODE = 'auto';
+// The server's default theme (server/src/site_api.rs): it shows the crimson brand favicon as is.
+const BRAND_FAVICON_THEME = 'vs-code-dark';
 
 const isValidVariant = (variant) => VALID_VARIANTS.includes(variant);
 const isValidThemeMode = (mode) => VALID_THEME_MODES.includes(mode);
@@ -301,11 +303,11 @@ export const ThemeProvider = ({ children }) => {
       }
     }
 
-    // The site's own theme keeps the static crimson favicon in light and dark; a per-page theme gets its accent.
-    const ownTheme = !activeThemeData || !globalThemeData || activeThemeData.slug === globalThemeData.slug;
+    // The tab icon takes the accent of the theme on screen; the default theme keeps the static crimson favicon.
     const pageVariant = activeThemeData?.variants?.[resolvedTheme] || activeThemeData?.variants?.[DEFAULT_VARIANT];
-    applyThemeFavicon(ownTheme ? null : pageVariant?.accents?.cyan || null);
-  }, [activeThemeData, globalThemeData, resolvedTheme, themeLoaded]);
+    const brandTheme = !activeThemeData || activeThemeData.slug === BRAND_FAVICON_THEME;
+    applyThemeFavicon(brandTheme ? null : pageVariant?.accents?.cyan || null);
+  }, [activeThemeData, resolvedTheme, themeLoaded]);
 
   const setThemeMode = useCallback((mode) => {
     if (!isValidThemeMode(mode)) return;
