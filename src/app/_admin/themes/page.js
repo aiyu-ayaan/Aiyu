@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { FaFloppyDisk, FaMoon, FaPlus, FaSun } from 'react-icons/fa6';
 import ThemePreviewCard from '@/app/components/admin/ThemePreviewCard';
+import { isNewTheme } from '@/lib/themeNew';
 import ThemeEditor from '@/app/components/admin/ThemeEditor';
 import { useAdminFeedback } from '@/app/components/admin/feedback/AdminFeedbackProvider';
 import { Badge, EmptyState, Field, Loading, PageHeader, Panel, Stat } from '@/app/components/admin/ui';
@@ -191,7 +192,8 @@ export default function AdminThemesPage() {
         }
     };
 
-    const predefinedThemes = themes.filter((t) => t.isPredefined && !t.isLegacy);
+    // Newly added presets first, so they are easy to find.
+    const predefinedThemes = themes.filter((t) => t.isPredefined && !t.isLegacy).sort((a, b) => isNewTheme(b) - isNewTheme(a));
     const legacyThemes = themes.filter((t) => t.isPredefined && t.isLegacy);
     const customThemes = themes.filter((t) => t.isCustom);
     const activeThemeName = themes.find((t) => t.slug === activeTheme)?.name || activeTheme || 'Default';

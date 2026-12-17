@@ -4223,6 +4223,7 @@ export const themePresets = {
         description: 'The aiyu brand: crimson cursor on ink black or warm paper, with cool blue and mint for code',
         isPredefined: true,
         isCustom: false,
+        addedAt: '2026-12-17',
         variants: {
             dark: {
                 backgrounds: {
@@ -4359,6 +4360,7 @@ export const themePresets = {
         description: "Architect's cyanotype: chalk-white and cyan linework on Prussian blue, yellow pencil and redline marks",
         isPredefined: true,
         isCustom: false,
+        addedAt: '2026-12-17',
         variants: {
             dark: {
                 backgrounds: {
@@ -4495,6 +4497,7 @@ export const themePresets = {
         description: 'Riso print shop: fluorescent pink and federal-blue ink on newsprint, misregistered with riso orange and green',
         isPredefined: true,
         isCustom: false,
+        addedAt: '2026-12-17',
         variants: {
             dark: {
                 backgrounds: {
@@ -4631,6 +4634,7 @@ export const themePresets = {
         description: '1980s amber-phosphor monitor: warm glowing type on deep brown-black, scanline-era nostalgia',
         isPredefined: true,
         isCustom: false,
+        addedAt: '2026-12-17',
         variants: {
             dark: {
                 backgrounds: {
@@ -4767,6 +4771,7 @@ export const themePresets = {
         description: 'Primary red, yellow and blue on cream and black: Dessau-school geometry, honest and loud',
         isPredefined: true,
         isCustom: false,
+        addedAt: '2026-12-17',
         variants: {
             dark: {
                 backgrounds: {

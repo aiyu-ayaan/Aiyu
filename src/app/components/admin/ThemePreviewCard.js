@@ -2,6 +2,7 @@
 import React from 'react';
 import { FaCheck, FaPenToSquare, FaPowerOff, FaTrashCan } from 'react-icons/fa6';
 import { Badge } from './ui';
+import { isNewTheme } from '@/lib/themeNew';
 
 export default function ThemePreviewCard({
     theme,
@@ -87,7 +88,10 @@ export default function ThemePreviewCard({
                 <div>
                     <div className="flex items-start justify-between gap-2">
                         <h3 className="font-semibold text-[var(--text-bright)]">{theme.name}</h3>
-                        {isActive && <Badge tone="ok">Active</Badge>}
+                        <div className="flex shrink-0 gap-1.5">
+                            {isNewTheme(theme) && <Badge tone="info">New</Badge>}
+                            {isActive && <Badge tone="ok">Active</Badge>}
+                        </div>
                     </div>
                     {theme.description && (
                         <p className="adm-help mt-1 line-clamp-2">{theme.description}</p>
