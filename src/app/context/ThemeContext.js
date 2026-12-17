@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { applyThemeFavicon } from '@/lib/themeFavicon';
 
 const VALID_VARIANTS = ['dark', 'light'];
 const VALID_THEME_MODES = ['auto', 'dark', 'light'];
@@ -299,7 +300,12 @@ export const ThemeProvider = ({ children }) => {
         applyThemeColors(resolvedTheme, variantData);
       }
     }
-  }, [activeThemeData, resolvedTheme, themeLoaded]);
+
+    // The site's own theme keeps the static crimson favicon in light and dark; a per-page theme gets its accent.
+    const ownTheme = !activeThemeData || !globalThemeData || activeThemeData.slug === globalThemeData.slug;
+    const pageVariant = activeThemeData?.variants?.[resolvedTheme] || activeThemeData?.variants?.[DEFAULT_VARIANT];
+    applyThemeFavicon(ownTheme ? null : pageVariant?.accents?.cyan || null);
+  }, [activeThemeData, globalThemeData, resolvedTheme, themeLoaded]);
 
   const setThemeMode = useCallback((mode) => {
     if (!isValidThemeMode(mode)) return;
