@@ -1,5 +1,25 @@
 # Changelog
 
+## [7.0.7](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.6...v7.0.7) (2026-12-17)
+
+### Features
+
+* Tag newly added presets as New in the admin
+* Show the Cursor-a logo, popping out the name on hover
+* Add Aiyu Crimson, Blueprint, Risograph, Amber CRT and Bauhaus presets
+* Recolour the favicon for per-page themes
+* Heavier small-size favicon cut
+* Ship the crimson Cursor-a favicon set
+
+### Bug Fixes
+
+* New Cursor-a logo, theme-following favicon, header logo and five new themes
+* Make the favicon follow every theme, not only per-page ones
+
+### Other Changes
+
+* Add the aiyu Cursor-a brand kit with a crimson base
+
 ## [7.0.6](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.5...v7.0.6) (2026-12-15)
 
 ### Bug Fixes
