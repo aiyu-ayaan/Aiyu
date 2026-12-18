@@ -52,7 +52,7 @@
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource/press-start-2p": "^5.3.0",
     "@gsap/react": "^2.1.2",
-    "@hyperframes/player": "^0.9.106",
+    "@hyperframes/player": "^0.10.28",
     "@tailwindcss/typography": "^0.5.20",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
