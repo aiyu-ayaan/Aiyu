@@ -246,6 +246,9 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      dwell-sdk:
+        specifier: 0.1.0-alpha.2
+        version: 0.1.0-alpha.2
       framer-motion:
         specifier: ^14.14.0
         version: 14.14.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1735,6 +1738,9 @@ packages:
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
     engines: {node: '>= 0.4'}
+
+  dwell-sdk@0.1.0-alpha.2:
+    resolution: {integrity: sha512-hlyrp8sCowVCXAqvDTHIErhu5l0B+Z1Zueu5WFL0ebor5hkbOIZvDSeg5ZCMYwqEwXo+is1VRobonfYJzIHYRg==}
 
   electron-to-chromium@1.5.495:
     resolution: {integrity: sha512-dZcmtNbDI5oeT9uP9Z+D7h/H5C1mvBewDTLgZgo9WgyPmqOXSt2cmoCK99evPygUOn9lyXZ4w0Eb8APrkBjqBA==}
@@ -4543,6 +4549,8 @@ snapshots:
       call-bind-apply-helpers: 1.0.2
       es-errors: 1.3.0
       gopd: 1.2.0
+
+  dwell-sdk@0.1.0-alpha.2: {}
 
   electron-to-chromium@1.5.495: {}
 

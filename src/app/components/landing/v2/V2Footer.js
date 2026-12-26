@@ -6,6 +6,7 @@ import { FaArrowUp } from 'react-icons/fa';
 import { getIconByName } from '@/lib/icons';
 import { v2PublicPath } from '@/lib/siteVersion';
 import { otherSites } from '@/lib/sites';
+import { USAGE_ASK_EVENT } from '@/lib/usage';
 import { FaArrowUpRightFromSquare } from 'react-icons/fa6';
 
 const FOOTER_SITES = 3;
@@ -160,6 +161,16 @@ const V2Footer = ({ name, config, socialData, packageVersion }) => {
                         {version && <span className="ml-3" style={{ color: 'var(--accent-cyan)' }}>{version}</span>}
                         <span className="ml-3 hidden sm:inline">· built with next.js + gsap</span>
                     </p>
+                    {typeof window !== 'undefined' && window.__aiyuUsage && (
+                        <button
+                            type="button"
+                            onClick={() => window.dispatchEvent(new Event(USAGE_ASK_EVENT))}
+                            className="cursor-pointer underline-offset-4 transition-colors duration-200 hover:underline"
+                            style={{ color: 'var(--text-secondary)' }}
+                        >
+                            analytics choice
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={scrollToTop}

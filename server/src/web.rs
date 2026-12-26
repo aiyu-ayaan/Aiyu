@@ -1301,6 +1301,8 @@ fn render(web: &WebApp, state: &AppState, path: &str, headers: &HeaderMap, site:
     let data = json!({
         "logoText": site.config.get("logoText"),
         "gaId": if is_admin { None } else { site.ga_id.clone() },
+        // Usage analytics (web/src/usage.ts); the owner's own visits do not count.
+        "dwell": crate::compat::DWELL.as_ref().filter(|_| !is_admin).map(|(url, key)| json!({ "url": url, "appKey": key, "version": state.package_version.as_deref().unwrap_or("dev") })),
         "adsenseClientId": site.adsense_client_id,
         "status": status.as_u16(),
         "shell": shell,

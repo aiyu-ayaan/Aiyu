@@ -13,3 +13,6 @@ peerDependencyRules:
 allowBuilds:
   esbuild: true
   unrs-resolver: true
+
+minimumReleaseAgeExclude:
+  - dwell-sdk@0.1.0-alpha.2

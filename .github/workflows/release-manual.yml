@@ -562,6 +562,33 @@ jobs:
 
             echo "Deployment config sync complete."
 
+      # Usage analytics: the server reads both from docker/Aiyu/.env (see docker-compose.yml).
+      - name: Write analytics settings on server
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          DWELL_URL: ${{ secrets.DWELL_URL }}
+          DWELL_APP_KEY: ${{ secrets.DWELL_APP_KEY }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          envs: DWELL_URL,DWELL_APP_KEY
+          script: |
+            set -e
+
+            cd docker/Aiyu/ || { echo "Failed to navigate to docker/Aiyu/"; exit 1; }
+
+            if [ -z "$DWELL_URL" ] || [ -z "$DWELL_APP_KEY" ]; then
+              echo "Analytics secrets are not set; .env stays as it is."
+              exit 0
+            fi
+
+            # Writes through the file, so its owner and permissions stay.
+            REST="$(sudo cat .env | grep -v '^DWELL_')"
+            [ -n "$REST" ] || { echo ".env is empty or missing; not touching it."; exit 1; }
+            printf '%s\nDWELL_URL=%s\nDWELL_APP_KEY=%s\n' "$REST" "$DWELL_URL" "$DWELL_APP_KEY" | sudo tee .env > /dev/null
+            echo "Analytics settings written."
+
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.2.5
         with:
@@ -887,6 +914,33 @@ jobs:
             ls -1t .deploy-backup/nginx.conf.* 2>/dev/null | tail -n +11 | xargs -r rm -f
 
             echo "Deployment config sync complete."
+
+      # Usage analytics: the server reads both from docker/Aiyu/.env (see docker-compose.yml).
+      - name: Write analytics settings on server
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          DWELL_URL: ${{ secrets.DWELL_URL }}
+          DWELL_APP_KEY: ${{ secrets.DWELL_APP_KEY }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          envs: DWELL_URL,DWELL_APP_KEY
+          script: |
+            set -e
+
+            cd docker/Aiyu/ || { echo "Failed to navigate to docker/Aiyu/"; exit 1; }
+
+            if [ -z "$DWELL_URL" ] || [ -z "$DWELL_APP_KEY" ]; then
+              echo "Analytics secrets are not set; .env stays as it is."
+              exit 0
+            fi
+
+            # Writes through the file, so its owner and permissions stay.
+            REST="$(sudo cat .env | grep -v '^DWELL_')"
+            [ -n "$REST" ] || { echo ".env is empty or missing; not touching it."; exit 1; }
+            printf '%s\nDWELL_URL=%s\nDWELL_APP_KEY=%s\n' "$REST" "$DWELL_URL" "$DWELL_APP_KEY" | sudo tee .env > /dev/null
+            echo "Analytics settings written."
 
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.2.5

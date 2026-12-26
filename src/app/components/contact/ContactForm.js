@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { AlertCircle, CheckCircle, Loader2, Send } from 'lucide-react';
 import { trackEvent } from '@/lib/track';
+import { usage } from '@/lib/usage';
 
 const inputStyle = {
   backgroundColor: 'var(--surface-tile)',
@@ -41,14 +42,17 @@ export default function ContactForm() {
       if (res.ok) {
         setStatus('success');
         trackEvent({ type: 'contact_submit', path: '/contact-us' });
+        usage('contact_sent');
         setFormData({ name: '', email: '', message: '' });
         setTimeout(() => setStatus('idle'), 3000);
       } else {
         setStatus('error');
+        usage('contact_failed', { reason: `status ${res.status}` });
         setErrorMessage(data.error || 'Failed to send message');
       }
     } catch (_error) {
       setStatus('error');
+      usage('contact_failed', { reason: 'no connection' });
       setErrorMessage('Something went wrong. Please try again.');
     }
   };

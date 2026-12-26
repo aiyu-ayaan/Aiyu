@@ -9,6 +9,7 @@ import WebMCPTools from '@/app/components/agent/WebMCPTools';
 import DynamicLiveCommitStream from '@/app/components/shared/DynamicLiveCommitStream';
 // Neutral file name: ad blockers refuse a dev-server module called GoogleAnalytics.js, which blanks the whole app.
 import GoogleAnalytics from '@/app/components/SiteMeasure';
+import UsageConsent from '@/app/components/shared/UsageConsent';
 import Script from 'next/script';
 import { BlogsIndex, SiteLayout } from './routes/site';
 import { adminRoutes } from './routes/admin';
@@ -39,6 +40,7 @@ import { NotFound } from './NotFound';
 export type BootData = {
   logoText?: string | null;
   gaId?: string | null;
+  dwell?: { url: string; appKey: string; version: string } | null;
   adsenseClientId?: string | null;
   status?: number;
   shell?: unknown;
@@ -62,6 +64,7 @@ export function App({ data }: { data: BootData }) {
           <ClientEnhancements />
           <WebMCPTools />
           <DynamicLiveCommitStream />
+          {data.dwell && <UsageConsent options={data.dwell} status={data.status} />}
           <Suspense fallback={null}>
           <Routes>
             <Route path="/games" element={<GamesLayout />}>
