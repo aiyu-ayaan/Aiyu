@@ -50,6 +50,7 @@ test('navigating from a Next page into the arcade works', async ({ page }) => {
         a.href = '/games';
         a.textContent = 'to-arcade';
         a.id = 'e2e-to-arcade';
+        a.style.cssText = 'position:relative;z-index:200'; // above the page's fixed background
         document.body.appendChild(a);
     });
     await page.click('#e2e-to-arcade');
