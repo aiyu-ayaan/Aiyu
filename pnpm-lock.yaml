@@ -371,7 +371,7 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
       vite:
-        specifier: ^8.4.4
+        specifier: ^8.4.5
         version: 8.4.6(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)
       vitest:
         specifier: ^5.1.2
@@ -2077,8 +2077,8 @@ packages:
   highlightjs-vue@1.0.0:
     resolution: {integrity: sha512-PDEfEF102G23vHmPhLyPboFCD+BkMGu+GuJe2d9/eH4FsCwvgBpnc9n0pGE+ffKdph38s6foEZiEjdgHdzp+IA==}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -3756,7 +3756,7 @@ snapshots:
       '@hyperframes/core': 0.10.28(@types/node@26.6.11)
       '@hyperframes/parsers': 0.10.28
       '@hyperframes/share': 0.10.28
-      hono: 4.13.23
+      hono: 4.13.28
       linkedom: 0.18.15
       parse5: 8.0.1
       postcss: 8.5.34
@@ -3772,7 +3772,7 @@ snapshots:
       '@hyperframes/core': 0.9.106(@types/node@26.6.11)
       '@hyperframes/parsers': 0.9.106
       '@hyperframes/share': 0.9.106
-      hono: 4.13.23
+      hono: 4.13.28
       linkedom: 0.18.15
       parse5: 8.0.1
       postcss: 8.5.34
@@ -5060,7 +5060,7 @@ snapshots:
 
   highlightjs-vue@1.0.0: {}
 
-  hono@4.13.23: {}
+  hono@4.13.28: {}
 
   hookified@1.15.1: {}
 
