@@ -1,5 +1,29 @@
 # Changelog
 
+## [7.0.8](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.7...v7.0.8) (2026-12-26)
+
+### Features
+
+* Record searches, games played, pages read to the end, copies and theme changes
+* Name the project, app or post in time and click events, and keep the banner off the end of the page
+* Record usage with Dwell after the visitor agrees
+
+### Bug Fixes
+
+* Bump vite to 8.4.6 and hono to 4.13.28, and fix the arcade link test
+
+### Other Changes
+
+* Bump vite to 8.4.4 and both playwright packages to 1.66.0
+* Bump simple-icons from 16.40.0 to 16.41.0 (#374)
+* Bump @codemirror/view from 6.44.2 to 6.44.3 (#373)
+* Bump @vitejs/plugin-react from 6.3.0 to 6.3.1 (#371)
+* Bump simple-icons from 16.39.0 to 16.40.0 (#365)
+* Bump vite from 8.4.0 to 8.4.2 (#364)
+* Bump hast-util-raw from 9.2.1 to 9.2.2 (#363)
+* Bump lucide-react from 1.84.0 to 1.89.0 (#362)
+* Bump @hyperframes/player from 0.9.106 to 0.10.28 (#361)
+
 ## [7.0.7](https://github.com/aiyu-ayaan/Aiyu/compare/v7.0.6...v7.0.7) (2026-12-17)
 
 ### Features
