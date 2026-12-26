@@ -19,10 +19,29 @@ pub fn public_html_cache() -> HeaderValue {
     HeaderValue::from_static(if *PRODUCTION { "public, max-age=0, s-maxage=300, stale-while-revalidate=86400" } else { "no-store" })
 }
 
+/// The Dwell server (usage analytics) and its public app key, when both are set and the address is a plain http(s) one.
+pub static DWELL: LazyLock<Option<(String, String)>> =
+    LazyLock::new(|| dwell(std::env::var("DWELL_URL").ok().as_deref(), std::env::var("DWELL_APP_KEY").ok().as_deref()));
+
+fn dwell(url: Option<&str>, key: Option<&str>) -> Option<(String, String)> {
+    let url = reqwest::Url::parse(url?.trim()).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
+    let key = key?.trim();
+    (!key.is_empty()).then(|| (url.origin().ascii_serialization(), key.to_string()))
+}
+
 /// Same policy as next.config.mjs (keep both in sync); connect-src includes the GA4 collect hosts.
 const CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://pagead2.googlesyndication.com https://www.googletagmanager.com https://www.google-analytics.com https://*.googlesyndication.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https: http:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://*.githubusercontent.com https://api.github.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://www.google.com https://stats.g.doubleclick.net https://pagead2.googlesyndication.com; frame-src 'self' https://pagead2.googlesyndication.com; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
 const SECURED_PREFIXES: &[&str] = &["/about-me", "/apps", "/blogs", "/contact-us", "/gallery", "/github", "/projects"];
+
+/// `CSP`, with the Dwell server allowed in connect-src.
+static CSP_VALUE: LazyLock<HeaderValue> = LazyLock::new(|| csp(DWELL.as_ref().map(|(origin, _)| origin.as_str())));
+
+fn csp(dwell_origin: Option<&str>) -> HeaderValue {
+    dwell_origin
+        .and_then(|o| HeaderValue::from_str(&CSP.replacen("connect-src 'self'", &format!("connect-src 'self' {o}"), 1)).ok())
+        .unwrap_or(HeaderValue::from_static(CSP))
+}
 
 /// Paths next.config.mjs gives the security headers and the public HTML cache policy.
 pub fn is_public_html(path: &str) -> bool {
@@ -111,7 +130,7 @@ pub async fn canonical_host(req: Request, next: Next) -> Response {
 
 /// CSP, HSTS and friends, as next.config.mjs sets them on public HTML.
 pub fn security_headers(h: &mut HeaderMap) {
-    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+    h.insert(header::CONTENT_SECURITY_POLICY, CSP_VALUE.clone());
     h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=63072000; includeSubDomains; preload"));
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
@@ -165,6 +184,17 @@ mod tests {
         );
         assert!(markdown_page("/games").is_none());
         assert!(markdown_page("/blogsx").is_none());
+    }
+
+    #[test]
+    fn dwell_needs_an_address_and_a_key() {
+        let origin = "https://dwell.example.com";
+        assert_eq!(dwell(Some("https://dwell.example.com/"), Some(" app_1 ")), Some((origin.into(), "app_1".into())));
+        assert_eq!(dwell(Some(origin), Some("")), None);
+        assert_eq!(dwell(Some(""), Some("app_1")), None);
+        assert_eq!(dwell(Some("javascript:alert(1)"), Some("app_1")), None);
+        assert!(csp(Some(origin)).to_str().unwrap().contains("connect-src 'self' https://dwell.example.com https://"));
+        assert_eq!(csp(None), CSP);
     }
 
     #[test]

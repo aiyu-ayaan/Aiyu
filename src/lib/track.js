@@ -4,6 +4,8 @@
  * fallback. Safe to import in client components; all calls no-op on the server.
  */
 
+import { usage } from './usage';
+
 const ENDPOINT = '/api/analytics/track';
 const SESSION_KEY = 'aiyu_sid';
 
@@ -72,6 +74,7 @@ export function trackPageview(path) {
 
 /** Record a view of a specific entity (blog/project/app/gallery). */
 export function trackEntityView({ entityType, entityId, entitySlug, path } = {}) {
+    usage('item_viewed', { type: entityType, item: `${entityType}: ${entitySlug || entityId}` });
     send({
         type: 'entity_view',
         entityType,

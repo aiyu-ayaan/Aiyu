@@ -1,5 +1,6 @@
 "use client";
 import React, { useCallback, useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
+import { usage } from '@/lib/usage';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Loader2, Power, RotateCcw, RefreshCw, FileText } from 'lucide-react';
@@ -401,6 +402,7 @@ export default function Desktop({ wallpaper: initialWallpaper, config = EMPTY_CO
                 return;
             }
 
+            usage('desktop_app_opened', { app: app.title });
             const id = uid++;
             const offset = (windowsRef.current.length % 5) * 28;
             const maxWorkW = window.innerWidth - 30;

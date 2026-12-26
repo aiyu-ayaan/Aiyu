@@ -56,6 +56,7 @@
     "@tailwindcss/typography": "^0.5.20",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
+    "dwell-sdk": "0.1.0-alpha.2",
     "framer-motion": "^14.14.0",
     "gsap": "^3.15.1",
     "hast-util-raw": "^9.2.2",

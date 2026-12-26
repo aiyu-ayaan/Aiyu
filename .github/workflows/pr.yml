@@ -63,6 +63,14 @@ jobs:
             server/target
           key: cargo-${{ runner.os }}-${{ hashFiles('server/Cargo.lock') }}
 
+      - name: Setup & install
+        uses: ./.github/actions/setup
+
+      - name: Build the web bundle
+        # The handlers under test read the files it exports (themes.json, discovery.json).
+        working-directory: .
+        run: pnpm run web:build
+
       - name: Run tests
         run: cargo test --locked
 

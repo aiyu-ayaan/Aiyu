@@ -33,6 +33,9 @@ services:
       NEXT_PUBLIC_BASE_URL: ${NEXT_PUBLIC_BASE_URL}
       SITE_URL: ${SITE_URL}
       NEXT_PUBLIC_AUTHOR_NAME: ${NEXT_PUBLIC_AUTHOR_NAME}
+      # Usage analytics (Dwell). The release workflow writes both to .env from the GitHub secrets.
+      DWELL_URL: ${DWELL_URL:-}
+      DWELL_APP_KEY: ${DWELL_APP_KEY:-}
       CANONICAL_HOST_REDIRECT: ${CANONICAL_HOST_REDIRECT:-false}
 
       GITHUB_AUTH_ENABLED: ${GITHUB_AUTH_ENABLED:-false}
