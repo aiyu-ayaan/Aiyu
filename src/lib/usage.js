@@ -108,6 +108,14 @@ export function currentSection(root = document, middle = window.innerHeight / 2)
     return cut(found.getAttribute('aria-label') || found.querySelector('h1, h2, h3')?.textContent || found.id) || null;
 }
 
+const KINDS = { projects: 'project', apps: 'app', blogs: 'blog' };
+
+/** `{ item: 'project: findex' }` on the page of one project, app or post, in the words of `item_viewed`; else nothing. */
+export function itemOf(page) {
+    const [, section, slug, more] = page.split('/');
+    return KINDS[section] && slug && !more ? { item: `${KINDS[section]}: ${slug}` } : {};
+}
+
 /** Google's limits for the largest thing on the page to appear. */
 export const speedOf = (ms) => (ms <= 2500 ? 'fast' : ms <= 4000 ? 'medium' : 'slow');
 
@@ -119,7 +127,7 @@ function startView(page) {
 }
 
 function endView() {
-    if (view?.seconds) usage('page_left', { page: view.page, seconds: view.seconds, scrolled: view.depth });
+    if (view?.seconds) usage('page_left', { page: view.page, ...itemOf(view.page), seconds: view.seconds, scrolled: view.depth });
     if (view) view.seconds = 0;
 }
 
@@ -168,7 +176,7 @@ function second() {
     }
     // One event for each stretch of time, so splitting it by page or section in Dwell shows where the time goes.
     view.ticks += 1;
-    if (view.ticks % TICK_SECONDS === 0) usage('time_spent', { page: view.page, section: place });
+    if (view.ticks % TICK_SECONDS === 0) usage('time_spent', { page: view.page, ...itemOf(view.page), section: place });
 }
 
 /** Starts the listeners once. Returns a function that stops them. */
@@ -181,7 +189,7 @@ export function startUsage(options, page) {
     const active = () => { lastInput = Date.now(); };
     const onClick = (event) => {
         const click = view && describeClick(event.target, view.page);
-        if (click) usage(click.name, click.props);
+        if (click) usage(click.name, { ...click.props, ...itemOf(view.page) });
     };
     const onFocus = (event) => {
         if (!view || view.contacted || !event.target?.closest?.('form') || !view.page.startsWith('/contact')) return;

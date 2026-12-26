@@ -3,7 +3,7 @@
  * Asks once whether usage may be recorded, and tells lib/usage.js which page is on screen.
  * Nothing is recorded before a yes. The footer opens the question again.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { chooseUsage, startUsage, usageChoice, usagePage, USAGE_ASK_EVENT } from '@/lib/usage';
 import { BOOT_READY_EVENT, isBootReady } from './bootSignal';
@@ -32,7 +32,16 @@ export default function UsageConsent({ options, status }) {
         };
     }, []);
 
-    if (!asking || pathname.startsWith('/admin')) return null;
+    const shown = asking && !pathname.startsWith('/admin');
+    const banner = useRef(null);
+    // Room to scroll the end of the page out from under the banner.
+    useEffect(() => {
+        if (!shown || !banner.current) return undefined;
+        document.body.style.paddingBottom = `${banner.current.offsetHeight + 32}px`;
+        return () => { document.body.style.paddingBottom = ''; };
+    }, [shown]);
+
+    if (!shown) return null;
 
     const answer = (yes) => {
         setAsking(false);
@@ -42,6 +51,7 @@ export default function UsageConsent({ options, status }) {
 
     return (
         <section
+            ref={banner}
             aria-label="Analytics choice"
             data-usage-ignore
             // Above the taskbar on /desktop.
@@ -53,10 +63,10 @@ export default function UsageConsent({ options, status }) {
                 no email and nothing you type is recorded.
             </p>
             <div className="mt-4 flex gap-3" style={{ color: 'var(--text-bright)' }}>
-                <button type="button" onClick={() => answer(false)} className={button} style={{ borderColor: 'var(--border-secondary)' }}>
+                <button type="button" onClick={() => answer(false)} className={button} style={{ borderColor: 'var(--text-muted)' }}>
                     No, thanks
                 </button>
-                <button type="button" onClick={() => answer(true)} className={button} style={{ borderColor: 'var(--border-secondary)' }}>
+                <button type="button" onClick={() => answer(true)} className={button} style={{ borderColor: 'var(--text-muted)' }}>
                     Yes, that&apos;s fine
                 </button>
             </div>
