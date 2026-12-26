@@ -120,7 +120,7 @@ export function itemOf(page) {
 export const speedOf = (ms) => (ms <= 2500 ? 'fast' : ms <= 4000 ? 'medium' : 'slow');
 
 function startView(page) {
-    view = { page, seconds: 0, ticks: 0, depth: 0, sections: new Set(), contacted: false };
+    view = { page, seconds: 0, ticks: 0, depth: 0, sections: new Set(), contacted: false, finished: false, played: false };
     const from = entry ? visitSource(window.location.search, document.referrer, window.location.hostname) : 'this site';
     if (client) entry = false;
     usage('page_viewed', { page, from });
@@ -174,6 +174,11 @@ function second() {
         view.sections.add(section);
         usage('section_viewed', { page: view.page, section: place });
     }
+    // Not right after opening: a short page is at its end from the start.
+    if (!view.finished && view.depth >= 90 && view.seconds >= 5) {
+        view.finished = true;
+        usage('page_finished', { page: view.page, ...itemOf(view.page) });
+    }
     // One event for each stretch of time, so splitting it by page or section in Dwell shows where the time goes.
     view.ticks += 1;
     if (view.ticks % TICK_SECONDS === 0) usage('time_spent', { page: view.page, ...itemOf(view.page), section: place });
@@ -196,6 +201,15 @@ export function startUsage(options, page) {
         view.contacted = true;
         usage('contact_started', { page: view.page });
     };
+    // Games are played with keys as well as clicks. Which keys is not recorded.
+    const onPlay = () => {
+        const game = view && !view.played && view.page.match(/^\/games\/([^/]+)$/)?.[1];
+        if (!game) return;
+        view.played = true;
+        usage('game_played', { page: view.page, game });
+    };
+    // That something was copied, never what.
+    const onCopy = () => { if (view) usage('text_copied', { page: view.page, ...itemOf(view.page) }); };
     // Only the kind: messages can hold addresses and what somebody typed.
     const onError = (event) => { if (event.error) usage('page_broke', { page: view?.page || entryPage, error: cut(event.error.name) || 'Error' }); };
     const onHide = () => { if (document.hidden) endView(); else active(); };
@@ -205,6 +219,9 @@ export function startUsage(options, page) {
     inputs.forEach((name) => window.addEventListener(name, active, passive));
     document.addEventListener('click', onClick, passive);
     document.addEventListener('focusin', onFocus);
+    document.addEventListener('copy', onCopy);
+    window.addEventListener('keydown', onPlay, passive);
+    window.addEventListener('pointerdown', onPlay, passive);
     document.addEventListener('visibilitychange', onHide, true);
     window.addEventListener('error', onError);
     const timer = window.setInterval(second, 1000);
@@ -213,6 +230,9 @@ export function startUsage(options, page) {
         inputs.forEach((name) => window.removeEventListener(name, active, passive));
         document.removeEventListener('click', onClick, passive);
         document.removeEventListener('focusin', onFocus);
+        document.removeEventListener('copy', onCopy);
+        window.removeEventListener('keydown', onPlay, passive);
+        window.removeEventListener('pointerdown', onPlay, passive);
         document.removeEventListener('visibilitychange', onHide, true);
         window.removeEventListener('error', onError);
     };

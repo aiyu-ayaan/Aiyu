@@ -117,3 +117,20 @@ it('names the project, app or post of a page', () => {
     expect(u.itemOf('/projects')).toEqual({});
     expect(u.itemOf('/about-me')).toEqual({});
 });
+
+it('records playing, copying and reaching the end, each without what was typed or copied', async () => {
+    vi.useFakeTimers();
+    const stop = u.startUsage({ url: 'https://d.example' }, '/games/snake');
+    u.usagePage('/games/snake');
+    await u.chooseUsage(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }));
+    document.dispatchEvent(new Event('copy'));
+    vi.advanceTimersByTime(6000);
+    stop();
+    vi.useRealTimers();
+    const sent = sdk.track.mock.calls;
+    expect(sent.filter(([n]) => n === 'game_played')).toEqual([['game_played', { page: '/games/snake', game: 'snake' }]]);
+    expect(sent.filter(([n]) => n === 'text_copied')).toEqual([['text_copied', { page: '/games/snake' }]]);
+    expect(sent.filter(([n]) => n === 'page_finished')).toHaveLength(1);
+});

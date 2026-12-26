@@ -1,5 +1,6 @@
 "use client";
 
+import { usage } from '@/lib/usage';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { applyThemeFavicon } from '@/lib/themeFavicon';
@@ -311,6 +312,7 @@ export const ThemeProvider = ({ children }) => {
 
   const setThemeMode = useCallback((mode) => {
     if (!isValidThemeMode(mode)) return;
+    usage('theme_changed', { theme: mode });
 
     const resolved = resolveThemeByMode(mode, activeVariant || DEFAULT_VARIANT);
     setThemeModeState(mode);
