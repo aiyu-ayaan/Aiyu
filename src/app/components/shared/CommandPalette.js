@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Command, Search, Terminal, FileCode, Hash, ArrowRight, BookOpen, Briefcase, Server } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { usage } from "@/lib/usage";
 
 const SHORTCUT_KEY = "k";
 
@@ -48,6 +49,10 @@ export default function CommandPalette() {
             window.removeEventListener("open-command-palette", handleOpenCommandPalette);
         };
     }, []);
+
+    useEffect(() => {
+        if (isOpen) usage("search_opened", { page: window.location.pathname });
+    }, [isOpen]);
 
     // Determine mode based on query prefix
     const cleanQuery = query.trim();
@@ -122,6 +127,7 @@ export default function CommandPalette() {
     // Handle navigation
     const handleSelect = (item) => {
         if (!item) return;
+        usage("search_used", { result: item.title });
 
         if (item.type === "page" || item.type === "blog" || item.type === "project") {
             if (item.path.startsWith('http')) {
