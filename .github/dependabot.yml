@@ -4,3 +4,7 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      # Different versions of the two break the e2e tests.
+      playwright:
+        patterns: ["playwright", "@playwright/test"]
