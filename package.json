@@ -81,7 +81,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@hyperframes/core": "0.9.106",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
@@ -96,10 +96,10 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "jsdom": "^31.0.1",
-    "playwright": "^1.65.1",
+    "playwright": "^1.66.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@12.23.0"
