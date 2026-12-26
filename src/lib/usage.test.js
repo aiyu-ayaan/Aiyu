@@ -110,3 +110,10 @@ it('names where a visit came from', () => {
     expect(u.visitSource('', 'https://me.example/blogs', 'me.example')).toBe('this site');
     expect(u.visitSource('', '', 'me.example')).toBe('direct');
 });
+
+it('names the project, app or post of a page', () => {
+    expect(u.itemOf('/projects/findex')).toEqual({ item: 'project: findex' });
+    expect(u.itemOf('/blogs/a-post')).toEqual({ item: 'blog: a-post' });
+    expect(u.itemOf('/projects')).toEqual({});
+    expect(u.itemOf('/about-me')).toEqual({});
+});
